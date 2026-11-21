@@ -1,0 +1,456 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[portuguese]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{siunitx}
+\usepackage[hidelinks]{hyperref}
+
+% ---------- cores ----------
+\definecolor{destaque}{HTML}{1F4E79}
+\definecolor{cinzanota}{HTML}{F2F2F2}
+\definecolor{verdeq}{HTML}{E8F5E9}
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\setlength{\textfloatsep}{8pt plus 2pt minus 4pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{0.95}
+\setlist{itemsep=2pt,topsep=4pt}
+
+% ---------- cabeçalho ----------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Relatório do Assignment \#3 --- IAVC}
+\fancyhead[R]{\small 2026/2027}
+\fancyfoot[C]{\thepage}
+\setlength{\headheight}{14pt}
+
+% ---------- caixa por preencher ----------
+\newcommand{\nota}[1]{\par\medskip\noindent\colorbox{cinzanota}{\parbox{\dimexpr\linewidth-2\fboxsep}{%
+  \small\textbf{[Por preencher.]} #1}}\par\medskip}
+
+% ---------- figura com fallback ----------
+\newcommand{\figura}[2][\linewidth]{%
+  \IfFileExists{#2}{\includegraphics[width=#1]{#2}}{%
+    \fbox{\parbox[c][3cm][c]{\dimexpr#1-2\fboxsep-2\fboxrule}{\centering\footnotesize\texttt{\detokenize{#2}}}}}}
+
+\begin{document}
+
+% ============================================================================
+%  CAPA
+% ============================================================================
+\begin{titlepage}
+\centering
+{\large\textsc{Universidade de Coimbra}}\\[2pt]
+{\small Faculdade de Ciências e Tecnologia}\\[2pt]
+{\small Departamento de Engenharia Eletrotécnica e de Computadores}
+
+\vspace{1.4cm}
+\IfFileExists{uc_logo.png}{\includegraphics[height=3.6cm]{uc_logo.png}}{\vspace{3.6cm}}
+\vspace{1.4cm}
+
+{\color{destaque}\rule{\linewidth}{1.2pt}}\\[14pt]
+{\Large\textbf{Assignment \#3}}\\[10pt]
+{\LARGE\bfseries\color{destaque} Análise Facial em Tempo Real\\[4pt] e Reconhecimento de Identidade}\\[10pt]
+{\large\itshape Real-Time Facial Analysis and Identity Recognition}\\[10pt]
+{\color{destaque}\rule{\linewidth}{1.2pt}}
+
+\vspace{1.3cm}
+{\large Inteligência Artificial para Visão por Computador}\\[4pt]
+{\normalsize Mestrado em Inteligência Artificial e Ciência de Dados}
+
+\vspace{1.5cm}
+\begin{tabular}{l@{\hspace{1.2cm}}l}
+\textbf{Carolina Isabel Mendes Gonçalves} & 2022221124\\[6pt]
+\textbf{Inês Brandão Luís}                & 2022217106\\
+\end{tabular}
+
+\vspace{1.5cm}
+{\small Coimbra, novembro de 2026}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{Introdução}
+% ============================================================================
+
+Este relatório descreve o desenvolvimento de uma aplicação local de análise facial
+em tempo real, executada num portátil sem recurso a serviços externos.
+O sistema processa um fluxo de vídeo da câmara web e realiza, por ordem de módulo:
+(1)~deteção de faces, (2)~alinhamento geométrico, (3)~estimação de idade e género
+aparentes, (4)~classificação de expressão facial visível, e (5)~reconhecimento de
+identidade em galeria de dimensão reduzida.
+
+A ênfase recai na integração de modelos pré-treinados e na avaliação experimental
+do sistema completo, em detrimento do treino de redes profundas de raiz.
+
+\nota{Introdução a completar conjuntamente no final, com resultados consolidados.}
+
+% ============================================================================
+\section{Arquitetura do sistema}
+% ============================================================================
+
+O sistema é organizado em módulos independentes que comunicam através de estruturas
+de dados partilhadas (\texttt{Frame}, \texttt{Detection}, \texttt{FaceCrop},
+\texttt{Embedding}, \texttt{AttributePrediction}).
+Esta separação permite substituir qualquer módulo sem alterar a \emph{pipeline} global.
+
+\begin{table}[H]
+\centering
+\caption{Módulos da \emph{pipeline} e respetivas responsabilidades.}
+\label{tab:modulos}
+\begin{tabular}{clll}
+\toprule
+\textbf{M} & \textbf{Módulo} & \textbf{Método} & \textbf{Saída} \\
+\midrule
+1 & Aquisição de vídeo    & OpenCV \texttt{VideoCapture}        & \texttt{Frame} \\
+2 & Deteção de faces      & SCRFD (InsightFace); MediaPipe alt.\ & \texttt{list[Detection]} \\
+3 & Alinhamento           & Transformação de similaridade (5 pts)& \texttt{list[FaceCrop]} \\
+4a& Estimação idade/género& \nota{Backbone compacto, UTKFace}   & idade, género, confiança \\
+4b& Reconhecimento expressão& \nota{CNN/ViT, AffectNet}         & expressão, probabilidades \\
+5 & Reconhecimento identidade & ArcFace (\texttt{buffalo\_sc}); galeria coseno & identidade ou \emph{Unknown} \\
+6 & Interface de utilizador & OpenCV overlay                    & stream anotado \\
+7 & Monitorização \emph{runtime} & \texttt{psutil}; temporizadores & FPS, latência, CPU, RAM \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Deteção de faces e alinhamento (M2 + M3)}
+% ============================================================================
+
+\subsection{Detetor primário: SCRFD}
+
+O SCRFD (\emph{Sample and Computation Redistribution for Efficient Face
+Detection})~\cite{scrfd} é o detetor primário.
+Utiliza-se o modelo \texttt{buffalo\_sc} do projeto InsightFace, com janela de
+deteção de $640\times640$\,px e limiar de confiança $\geq 0{,}5$.
+O SCRFD devolve caixas delimitadoras, pontuações de confiança e 5 pontos de
+referência faciais (olho direito, olho esquerdo, ponta do nariz, canto direito
+e esquerdo da boca), necessários para o alinhamento.
+
+\subsection{Detetor alternativo: MediaPipe}
+
+Como alternativa leve, integrou-se o \emph{Face Detection} do MediaPipe~\cite{mediapipe},
+que não requer transferência de pesos e corre inteiramente em CPU.
+Devolve 6 pontos de referência; os cantos da boca são aproximados pelo centro
+da boca, o que reduz a qualidade do alinhamento mas mantém o desempenho para
+visualização.
+
+\subsection{Alinhamento geométrico (M3)}
+
+Para cada deteção com 5 pontos de referência válidos, estima-se uma transformação
+de similaridade entre os pontos detetados e o \emph{template} canónico ArcFace
+$112\times112$\,px~\cite{arcface}, usando \texttt{skimage.transform.SimilarityTransform}.
+O resultado é um recorte normalizado (\texttt{FaceCrop}) de $112\times112$ ou
+$224\times224$\,px (configurável).
+
+Quando os pontos de referência são indisponíveis (falha do MediaPipe ou deteções
+degeneradas), aplica-se um recorte direto a partir da caixa delimitadora
+(\texttt{FaceCrop.aligned = False}).
+Cada recorte inclui ainda a variância do Laplaciano como indicador de desfoque
+(\texttt{laplacian\_var}$<50$ sinalizado como incerto no \emph{overlay}).
+
+% ============================================================================
+\section{Estimação de idade e género (M4a)}
+% ============================================================================
+
+\nota{Secção da Inês. Descrever: backbone escolhido, fine-tuning em UTKFace/IMDB-WIKI,
+protocolo treino/validação/teste, resultados (MAE, RMSE por faixa etária, Precisão/Recall/F1
+para género, matriz de confusão).}
+
+% ============================================================================
+\section{Reconhecimento de expressão facial (M4b)}
+% ============================================================================
+
+\nota{Secção da Inês. Descrever: modelo, treino em AffectNet, avaliação intra-dataset
+(partição val), avaliação cross-dataset (BTFER, só classes comuns), métricas:
+acurácia, acurácia balanceada, macro P/R/F1, matriz de confusão.}
+
+% ============================================================================
+\section{Reconhecimento de identidade (M5)}
+% ============================================================================
+
+\subsection{Extração de \emph{embeddings}: ArcFace}
+
+O módulo de identidade usa o modelo de reconhecimento facial \texttt{w600k\_mbf}
+incluído no pacote \texttt{buffalo\_sc} do InsightFace~\cite{arcface}.
+Trata-se de um \emph{encoder} baseado em MobileFaceNet treinado com perda ArcFace,
+que produz um vetor de 512 dimensões por recorte de $112\times112$\,px.
+O vetor é normalizado para norma unitária (\texttt{Embedding.vector}).
+
+\subsection{Galeria e correspondência por similaridade coseno}
+
+Cada identidade inscrita é representada por um \emph{template} médio,
+calculado a partir de todas as imagens de enrolamento e renormalizado.
+A identificação consiste no produto interno entre o vetor de consulta e todos
+os \emph{templates} (equivalente à similaridade coseno entre vetores unitários):
+
+\begin{equation}
+\hat{y} = \arg\max_{i} \; \mathbf{t}_i^\top \mathbf{e},
+\quad
+\text{resultado} =
+\begin{cases}
+\text{nome}_{\hat{y}} & \text{se } \mathbf{t}_{\hat{y}}^\top \mathbf{e} \geq \tau \\
+\text{\emph{Unknown}} & \text{caso contrário}
+\end{cases}
+\end{equation}
+
+onde $\mathbf{e}$ é o \emph{embedding} da face de entrada, $\mathbf{t}_i$ o
+\emph{template} da identidade $i$, e $\tau$ o limiar de rejeição.
+
+\subsection{Galeria de consentimento}
+
+A galeria é de dimensão reduzida ($<20$ identidades), armazenada localmente
+em ficheiros \texttt{.npz} + \texttt{.json} (apenas vetores numéricos, sem
+imagens originais). O mecanismo de eliminação é acessível através da tecla \textbf{R}
+na interface ou eliminando a pasta \texttt{gallery/}.
+
+\nota{Preencher após recolha de imagens de voluntários: número de identidades,
+imagens de enrolamento por pessoa, condições de captura.}
+
+% ============================================================================
+\section{Interface de utilizador (M6)}
+% ============================================================================
+
+A interface é implementada em OpenCV e apresenta, por face detetada:
+\begin{itemize}
+  \item caixa delimitadora (verde = alinhada e nítida; amarela = recorte direto
+        ou desfocada; azul-avermelhada = \emph{Unknown});
+  \item identidade reconhecida e similaridade coseno, ou \emph{Unknown};
+  \item marcadores de incerteza: \texttt{[blur]} quando
+        $\text{laplacian\_var}<50$, \texttt{[bbox]} quando o alinhamento falhou.
+\end{itemize}
+
+\nota{Completar após integração do M4 (Inês): overlay de idade/género/expressão.}
+
+Controlos disponíveis em tempo de execução:
+
+\begin{table}[H]
+\centering
+\caption{Teclas de controlo da aplicação.}
+\label{tab:keys}
+\begin{tabular}{cl}
+\toprule
+\textbf{Tecla} & \textbf{Ação} \\
+\midrule
+\texttt{Q} / \texttt{ESC} & Terminar \\
+\texttt{SPACE}            & Pausar / Retomar \\
+\texttt{E}                & Enrolar identidade (captura 5 \emph{frames}) \\
+\texttt{R}                & Remover identidade da galeria \\
+\texttt{L}                & Listar galeria no terminal \\
+\texttt{I}                & Ativar/desativar módulo de identidade \\
+\texttt{M}                & Ativar/desativar \emph{overlay} de monitorização \\
+\texttt{C}                & Mostrar/ocultar painel de recortes \\
+\texttt{S}                & Guardar \emph{frame} e recortes como PNG \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Monitorização \emph{runtime} (M7)}
+% ============================================================================
+
+A classe \texttt{RuntimeMonitor} regista, por módulo, a latência em milissegundos
+(média, percentil 50, percentil 95 e máximo) numa janela deslizante de 60
+\emph{frames}, bem como a utilização de CPU e memória RSS via \texttt{psutil}.
+No término da aplicação, as estatísticas são exportadas para
+\texttt{results/runtime\_stats.json}.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Desempenho \emph{runtime} (CPU Intel, sem GPU, câmara $640\times480$,
+         SCRFD $640\times640$, 1 face, janela de 60 \emph{frames}).}
+\label{tab:runtime}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Módulo} & \textbf{Média (ms)} & \textbf{P50 (ms)} & \textbf{P95 (ms)} & \textbf{FPS aprox.} \\
+\midrule
+Deteção (SCRFD)       & 10,8 & 10,8 & 12,3 & 92,6 \\
+Alinhamento           &  0,6 &  0,6 &  0,8 & ---  \\
+Identidade (ArcFace)  & 16,0 &  8,8 & 42,8 & ---  \\
+\emph{Pipeline} total (sem ID) & 11,4 & ---  & ---  & 42,5 \\
+\emph{Pipeline} total (com ID) & 37,7 & ---  & ---  & 20,2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Memória RSS:} 284,9\,MB (com módulo de identidade). \textbf{CPU:} medição em idle (valor real varia com carga; ver \texttt{results/runtime\_stats.json}).
+O módulo de identidade (ArcFace) acrescenta $\sim$16\,ms por \emph{frame}, reduzindo o FPS de 42,5 para 20,2 — ainda adequado para demonstração em tempo real.
+
+% ============================================================================
+\section{Avaliação experimental}
+% ============================================================================
+
+\subsection{Deteção de faces --- WIDER FACE}
+
+\subsubsection{Protocolo}
+
+A avaliação usa a partição de validação do WIDER FACE~\cite{widerface}:
+3\,226 imagens, 39\,112 faces anotadas.
+Para cada imagem, o SCRFD é executado com janela de deteção $640\times640$\,px
+e limiar de confiança 0,3 (valor baixo para maximizar a curva P/R).
+Uma deteção é considerada verdadeiro positivo se a IoU com a face anotada mais
+próxima for $\geq 0{,}5$ e essa face ainda não tiver sido associada.
+A \emph{Average Precision} (AP) é calculada pela interpolação de 11 pontos (VOC~2007).
+
+\subsubsection{Resultados}
+
+\begin{table}[H]
+\centering
+\caption{AP (IoU$\geq$0,5) por subconjunto — SCRFD vs.\ MediaPipe, CPU, WIDER FACE val.
+         Deteções totais: SCRFD 16\,186, MediaPipe 8\,537 (threshold conf$\geq$0,3).}
+\label{tab:wider}
+\begin{tabular}{lrrrrr}
+\toprule
+\textbf{Subconjunto} & \textbf{GT faces} & \textbf{AP SCRFD} & \textbf{AP MediaPipe} & \textbf{ms/img SCRFD} & \textbf{ms/img MP} \\
+\midrule
+Todas                  & 39\,112 & 0,363 & 0,171 & 10,9 & 7,5 \\
+Pequenas (h$<$32\,px)  & 26\,450 & 0,089 & 0,000 & 10,6 & 7,2 \\
+Médias (32--96\,px)    &  9\,765 & 0,479 & 0,150 & 10,0 & 8,0 \\
+Grandes (h$\geq$96\,px)&  2\,897 & 0,248 & 0,548 &  10,0 & 7,0 \\
+Ocluídas               & 15\,684 & 0,025 & 0,004 &  9,9 & 7,2 \\
+Pose atípica           &  1\,637 & 0,011 & 0,005 &  9,9 & 7,0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\figura[0.75\linewidth]{../results/pr_curve_comparison_zoom.png}
+\caption{Curva Precisão/Recall — SCRFD vs.\ MediaPipe, WIDER FACE val, todas as faces (IoU$\geq$0,5).}
+\label{fig:pr_wider}
+\end{figure}
+
+\subsubsection{Análise}
+
+O SCRFD supera o MediaPipe em todos os subconjuntos exceto faces grandes
+(AP 0,248 vs.\ 0,548), onde o MediaPipe, treinado em imagens de maior resolução,
+apresenta vantagem.
+Para faces pequenas (altura $<$32\,px), o MediaPipe obtém AP~=~0 --- não deteta
+praticamente nenhuma face neste intervalo de escala, contra AP~=~0,089 do SCRFD.
+
+Ambos os detetores têm recall limitado a $\approx 40\,\%$ no subconjunto completo,
+pela mesma razão: 67\,\% das faces anotadas têm altura inferior a 32\,px, abaixo
+da resolução efetiva a esta configuração.
+O MediaPipe é 1,4$\times$ mais rápido (7,5 vs.\ 10,9\,ms/img) mas com AP global
+inferior (0,171 vs.\ 0,363), tornando o SCRFD a escolha preferível para qualidade
+de deteção, e o MediaPipe adequado quando a velocidade é prioritária e as faces
+são grandes (câmara próxima).
+
+\subsection{Reconhecimento de identidade}
+
+\nota{Preencher após recolha de dados de avaliação (\texttt{data/identity\_eval/}).
+Incluir: número de identidades, imagens de enrolamento e teste por pessoa,
+tabela de Rank-1 / FAR / FRR por limiar, curva FAR-FRR vs.\ limiar,
+limiar EER recomendado, discussão do efeito do número de imagens de enrolamento.
+Script: \texttt{python eval\_identity.py -{}-cpu -{}-plot results/identity\_eval.png}
+e \texttt{python calibrate\_threshold.py}.}
+
+\subsection{Estimação de atributos --- idade e género}
+
+\nota{Secção da Inês.}
+
+\subsection{Reconhecimento de expressão facial}
+
+\nota{Secção da Inês.}
+
+% ============================================================================
+\section{Considerações éticas e de privacidade}
+% ============================================================================
+
+O sistema processa dados biométricos e deve ser restrito a uma demonstração
+educacional controlada com participação informada:
+
+\begin{itemize}
+  \item \textbf{Inferência local.} Nenhum \emph{frame}, recorte ou vetor de
+        \emph{embedding} é transmitido para serviços externos.
+  \item \textbf{Galeria de consentimento.} As identidades inscritas são
+        voluntárias que consentiram explicitamente. Mecanismo de eliminação
+        disponível (tecla \textbf{R} ou eliminação da pasta \texttt{gallery/}).
+  \item \textbf{Expressões $\neq$ emoções.} Os rótulos de expressão descrevem
+        configuração facial visível, não estado emocional interno.
+  \item \textbf{Género definido pelo \emph{dataset}.} A classificação de género
+        reflete as categorias de anotação do conjunto de treino, não a identidade
+        de género da pessoa.
+  \item \textbf{Uso não autorizado.} O sistema não deve ser usado para
+        vigilância, controlo de acesso, decisões disciplinares ou qualquer
+        decisão com consequências.
+\end{itemize}
+
+% ============================================================================
+\section{Conclusões}
+% ============================================================================
+
+\nota{Conclusão conjunta a redigir no final, após integração de todos os módulos
+e obtenção dos resultados finais de avaliação.}
+
+% ============================================================================
+%  REFERÊNCIAS
+% ============================================================================
+\begin{thebibliography}{9}
+
+\bibitem{scrfd}
+J.~Guo et al.,
+\textit{Sample and Computation Redistribution for Efficient Face Detection},
+ICLR, 2022.
+\url{https://arxiv.org/abs/2105.04714}
+
+\bibitem{arcface}
+J.~Deng et al.,
+\textit{ArcFace: Additive Angular Margin Loss for Deep Face Recognition},
+CVPR, 2019.
+\url{https://arxiv.org/abs/1801.07698}
+
+\bibitem{widerface}
+S.~Yang et al.,
+\textit{WIDER FACE: A Face Detection Benchmark},
+CVPR, 2016.
+\url{http://shuoyang1213.me/WIDERFACE/}
+
+\bibitem{mediapipe}
+C.~Lugaresi et al.,
+\textit{MediaPipe: A Framework for Perceiving and Processing Reality},
+Third Workshop on Computer Vision for AR/VR, CVPR, 2019.
+
+\bibitem{insightface}
+InsightFace project.
+\url{https://github.com/deepinsight/insightface}
+
+\bibitem{utkface}
+Z.~Zhang et al.,
+\textit{Age Progression/Regression by Conditional Adversarial Autoencoder},
+CVPR, 2017.
+\url{https://susanqq.github.io/UTKFace/}
+
+\bibitem{affectnet}
+A.~Mollahosseini et al.,
+\textit{AffectNet: A Database for Facial Expression, Valence, and Arousal
+Computing in the Wild},
+IEEE Trans.\ on Affective Computing, 2019.
+
+\bibitem{btfer}
+BTFER Dataset.
+\url{https://www.kaggle.com/datasets/gipinze/btfer7}
+
+\end{thebibliography}
+
+\end{document}

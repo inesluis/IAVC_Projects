@@ -1,0 +1,18 @@
+# Datasets — demasiado grandes e não redistribuíveis
+data/wider_face/
+data/identity_eval/
+
+# Galeria — dados biométricos sensíveis (embeddings de voluntários)
+gallery/gallery.npz
+gallery/gallery.json
+
+# Frames guardados durante testes
+frame_*.png
+crop_*.png
+
+# Ficheiro temporário
+merge_pr.py
+
+# Python
+__pycache__/
+*.pyc

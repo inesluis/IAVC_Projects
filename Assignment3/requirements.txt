@@ -1,0 +1,18 @@
+# Core
+opencv-python>=4.8
+numpy>=1.24
+scikit-image>=0.20
+
+# Module 2 — primary detector (SCRFD via InsightFace)
+insightface>=0.7
+onnxruntime>=1.16          # CPU inference
+# onnxruntime-gpu>=1.16    # swap this in for GPU inference
+
+# Module 2 — lightweight alternative detector
+mediapipe>=0.10
+
+# Module 7 — runtime monitoring
+psutil>=5.9
+
+# PDF reading (dev only)
+pypdf>=4.0

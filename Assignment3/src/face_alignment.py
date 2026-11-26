@@ -6,7 +6,8 @@ Warps each detected face to a canonical frontal-face template using the
 Standard approach (PDF §4.1 / InsightFace convention):
   - Similarity transform estimated between the 5 detected landmarks and the
     ArcFace 112×112 canonical template (Deng et al., CVPR 2019).
-  - cv2.warpAffine applies the inverse-mapping to produce the aligned crop.
+  - The transform maps landmarks → template and cv2.warpAffine applies it
+    forward; identical to insightface.utils.face_align.norm_crop.
 
 Deviation from PDF / extras documented here
 -------------------------------------------
@@ -117,23 +118,27 @@ class FaceAligner:
         Estimate similarity transform: canonical template → detected landmarks,
         then warp the image so the face lands on the canonical grid.
 
-        cv2.warpAffine uses inverse mapping: for each output pixel (x,y) it
-        computes M @ [x, y, 1]^T to find the source pixel.  So M must map
-        template coords → image coords, which is exactly what
-        tform.estimate(dst=template, src=landmarks) gives us.
+        Same convention as InsightFace `norm_crop` (the preprocessing ArcFace
+        was trained with): M is the least-squares similarity landmarks →
+        template, and cv2.warpAffine applies it forward (image → crop).
+        Note: the least-squares fit is not symmetric, so estimating
+        template → landmarks and warping with WARP_INVERSE_MAP gives a
+        slightly different crop (up to ~3 px at the corners).
+        Fix 2026-11-26: previously M was template → landmarks without
+        WARP_INVERSE_MAP, so the crop sampled the wrong region (black).
         """
         try:
             # skimage>=0.26: from_estimate replaces the deprecated estimate()
-            tform = trans.SimilarityTransform.from_estimate(self._dst, landmarks)
+            tform = trans.SimilarityTransform.from_estimate(landmarks, self._dst)
         except AttributeError:
             # skimage<0.26 fallback
             tform = trans.SimilarityTransform()
-            if not tform.estimate(self._dst, landmarks):
+            if not tform.estimate(landmarks, self._dst):
                 return self._bbox_crop_from_landmarks(image, landmarks)
-        if tform is None:
+        if tform is None or not np.all(np.isfinite(tform.params)):
             return self._bbox_crop_from_landmarks(image, landmarks)
 
-        M = tform.params[:2]   # (2, 3) affine matrix
+        M = tform.params[:2]   # (2, 3) affine matrix, image → crop
         s = self._out_size
         crop = cv2.warpAffine(
             image, M, (s, s),

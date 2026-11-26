@@ -1,18 +1,52 @@
-# Datasets — demasiado grandes e não redistribuíveis
-data/wider_face/
+# Datasets e documentos locais
+data/
+docs/
+CLAUDE.md
+
+# Pesos dos modelos (licenças não comerciais: não redistribuir) [PDF §10]
+models/*
+!models/README.md
+!models/.gitkeep
+*.onnx
+*.pth
+*.pt
+*.ckpt
+*.safetensors
+
+# Dados biométricos e pessoais: nunca versionar [PDF §13]
+gallery/
+recordings/
+*.npz
 data/identity_eval/
-
-# Galeria — dados biométricos sensíveis (embeddings de voluntários)
-gallery/gallery.npz
-gallery/gallery.json
-
-# Frames guardados durante testes
 frame_*.png
 crop_*.png
+# vídeos (demo e --source): mostram pessoas; entregam-se fora do git
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
 
-# Ficheiro temporário
-merge_pr.py
+# Resultados (inclui results/tmp/ e os ONNX de teste do --smoke)
+results/
 
-# Python
+# Ambiente Python
+.venv*/
 __pycache__/
 *.pyc
+.ipynb_checkpoints/
+
+# LaTeX
+report/
+
+# Configuração local e credenciais
+.env
+.claude/settings.local.json
+
+# Sistema / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.log

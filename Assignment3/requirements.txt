@@ -1,18 +1,37 @@
-# Core
-opencv-python>=4.8
-numpy>=1.24
-scikit-image>=0.20
+# Testado com Python 3.11 (Windows 11). Versões entre parênteses = as instaladas.
 
-# Module 2 — primary detector (SCRFD via InsightFace)
-insightface>=0.7
-onnxruntime>=1.16          # CPU inference
-# onnxruntime-gpu>=1.16    # swap this in for GPU inference
+# Core
+opencv-python>=4.8         # (5.1.0)
+numpy>=1.24                # (2.4.6)
+scikit-image>=0.20         # (0.26.0)
+pyyaml>=6.0                # (6.0.4)
+
+# Module 2 — primary detector (SCRFD via InsightFace); Module 4 — genderage
+insightface>=0.7           # (2.1) no Windows pode exigir Microsoft C++ Build Tools
+onnxruntime>=1.16          # (1.32.0) CPU inference
+# onnxruntime-gpu>=1.16    # swap this in for GPU inference (não pode coexistir com onnxruntime)
 
 # Module 2 — lightweight alternative detector
-mediapipe>=0.10
+mediapipe>=0.10            # (1.2.3)
 
 # Module 7 — runtime monitoring
-psutil>=5.9
+psutil>=5.9                # (7.2.2)
+
+# Avaliação (eval_*.py): métricas, tabelas e figuras
+scikit-learn>=1.3          # (1.9.1)
+pandas>=2.0                # (3.1.1)
+matplotlib>=3.8            # (3.11.2)
+tqdm>=4.66                 # (4.70.1)
+
+# Module 4 — treino/fine-tuning da expressão e exportação para ONNX.
+# A app não precisa do torch para correr (o modelo final é carregado em ONNX).
+# Builds CUDA 12.8 (obrigatórias para GPUs RTX série 50); noutras máquinas
+# funcionam também em CPU.
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch>=2.7                 # (2.11.0+cu128)
+torchvision>=0.22          # (0.26.0+cu128)
+timm>=0.9                  # (1.0.31)
+onnx>=1.16                 # (1.23.2)
 
 # PDF reading (dev only)
-pypdf>=4.0
+pypdf>=4.0                 # (7.1.1)

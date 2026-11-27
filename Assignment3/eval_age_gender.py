@@ -1,112 +1,4 @@
-"""
-Avaliação do Módulo 4a — idade aparente + rótulo de género definido pelo dataset
-==============================================================================
-
-Avalia o modelo pré-treinado `genderage.onnx` (InsightFace, pack `buffalo_l`)
-no UTKFace (principal) ou no FG-NET (teste externo de idade), e escreve todas
-as métricas pedidas no enunciado [PDF §4.2, §6.1] em `results/age_gender/`
-(ou `results/age_gender_fgnet/`).
-
-Pipeline por imagem (igual ao que a app vai usar)
--------------------------------------------------
-1. Ler a imagem (cv2.imdecode: o caminho "2º Ano" não é ASCII).
-2. Acrescentar uma margem preta (10 % do lado; escolhida na validação do
-   UTKFace pelo menor MAE entre 0,1 / 0,25 / 0,5). As imagens `.chip.jpg` do
-   UTKFace são recortes muito justos à cara e, sem margem, o detetor falha
-   ou devolve caixas cortadas.
-3. Detetar a cara com o SCRFD-10GF (`det_10g.onnx`) e ficar com a de maior
-   confiança (as imagens do UTKFace/FG-NET têm uma cara anotada).
-4. Recorte 96×96 centrado na bbox com escala 1,5× — é o pré-processamento do
-   próprio InsightFace para o `genderage` (NÃO usa o alinhamento de 5 pontos
-   do ArcFace; ver insightface/model_zoo/attribute.py).
-5. O modelo devolve 3 valores: [logit_F, logit_M, idade/100].
-   - rótulo de género = argmax dos logits (índice 1 = "Male", confirmado
-     empiricamente no UTKFace e igual a `Face.sex` do InsightFace);
-   - confiança do género = softmax dos dois logits;
-   - idade aparente = 100 × terceira saída (valor contínuo).
-
-Métricas produzidas (só sobre as imagens com cara detetada)
------------------------------------------------------------
-- Idade: MAE, RMSE, erro médio com sinal (viés), % com erro ≤ 5 e ≤ 10 anos,
-  % em que a década prevista coincide com a real (a UI mostra intervalos);
-  tudo também por grupo etário.
-- Género: precision / recall / F1 por classe, accuracy, balanced accuracy,
-  matriz de confusão (contagens e normalizada) [PDF §4.2: não só accuracy].
-- Demografia: MAE e métricas de género por etnia (rótulos do UTKFace) e MAE
-  por grupo etário × género [PDF §4.2, §13].
-- Confiança: cobertura vs. accuracy do género ao subir o limiar de confiança;
-  serve para escolher o limiar a partir do qual a UI marca "incerto"
-  [PDF §4.2: saídas de baixa confiança omitidas ou marcadas].
-- Falhas: imagens sem deteção e piores erros de idade (CSV + grelha).
-- Tempo: ms por imagem (deteção e genderage) e hardware usado.
-
-Ficheiros de saída (em --out)
------------------------------
-  predictions.csv        uma linha por imagem avaliada (previsões e rótulos)
-  age_metrics.csv        métricas globais de idade
-  age_by_group.csv       idade por grupo etário (+ age_mae_by_group.png)
-  age_scatter.png        idade prevista vs. real
-  gender_report.csv      P/R/F1 por classe + médias
-  gender_confusion.png   matriz de confusão (contagens e normalizada)
-  by_ethnicity.csv       idade e género por etnia (+ by_ethnicity.png) [UTKFace]
-  age_by_group_gender.csv  MAE por grupo etário × rótulo de género
-  gender_coverage.csv    cobertura/accuracy vs. limiar (+ gender_coverage.png)
-  failures.csv           sem deteção + 50 piores erros de idade
-  worst_examples.png     16 piores erros de idade
-  timing.json            tempos e hardware
-  summary.json           números principais, para o relatório
-
-Utilização
-----------
-    # UTKFace, partição de teste do split fixo (cria splits/utkface_split.csv
-    # na primeira execução e reutiliza-o depois)
-    python eval_age_gender.py
-
-    # UTKFace completo (23 7xx imagens; demora mais)
-    python eval_age_gender.py --split all
-
-    # FG-NET como teste externo de idade (não tem rótulo de género)
-    python eval_age_gender.py --dataset fgnet
-
-    # Teste rápido com poucas imagens (verificar que tudo corre)
-    python eval_age_gender.py --limit 200 --out results/tmp/age_gender_smoke
-
-Modelo multi-tarefa próprio (--model multitask, B4)
---------------------------------------------------
-Avalia o `models/attributes/multitask.onnx` (train_multitask.py) sobre os
-recortes de 112 já preparados em `data/crops112/{utkface,fgnet}/` (SCRFD →
-FaceAligner(112) → to_attr_crop, feitos pelo prepare_crops.py; aqui não há
-deteção). Lê o k do intervalo em `results/multitask/config.json`.
-Acrescenta: σ e intervalo μ ± k·σ por cara, cobertura e largura do intervalo
-(global, por grupo etário e por etnia), curva da largura máxima (para o
-limiar de "incerto" da idade), métricas com --gender-threshold/--max-width e
-`comparison_vs_baseline.csv` quando existe o summary.json do baseline para o
-mesmo dataset e partição. Saídas em results/age_gender_multitask[_fgnet|_val].
-
-    python eval_age_gender.py --model multitask --split val     # limiares
-    python eval_age_gender.py --model multitask --gender-threshold 0.8 --max-width 25
-    python eval_age_gender.py --model multitask --dataset fgnet --max-width 25
-
-Limitações (a discutir no relatório)
-------------------------------------
-- Dados de treino do `genderage` desconhecidos: pode haver sobreposição com o
-  UTKFace, o que tornaria os números otimistas. O FG-NET ajuda a mitigar.
-- Idade "aparente": os rótulos do UTKFace são idades reais estimadas/declaradas
-  e contêm ruído; o modelo estima aparência, não idade cronológica [PDF §4.2].
-- O modelo dá só um valor de idade, sem incerteza. O intervalo mostrado na UI
-  e a marca de "incerto" para a idade têm de vir de fora do modelo (qualidade
-  do recorte, tamanho da cara) e do MAE por grupo medido aqui.
-- Género binário (Male/Female) definido pelos anotadores do dataset: é uma
-  classificação visual, NÃO a identidade de género da pessoa [PDF §4.2, §13].
-- Etnia: 5 categorias atribuídas por terceiros (a 5.ª, "Others", é heterogénea).
-  As diferenças entre grupos são indicativas, não conclusões causais.
-- Imagens sem deteção são excluídas das métricas (a cobertura é reportada);
-  como a app também só analisa caras detetadas, isto reflete o pipeline real.
-- As métricas condicionadas a confiança alta são otimistas para o subconjunto
-  retido; a cobertura tem de ser reportada ao lado.
-- Os tempos são de CPU (o onnxruntime instalado é a versão CPU) e dependem do
-  hardware; o valor relevante para a app é o do genderage por cara.
-"""
+# Avaliação do Módulo 4a — idade aparente + rótulo de género definido pelo dataset
 import argparse
 import json
 import platform
@@ -152,17 +44,17 @@ FGNET_RE = re.compile(r"^(\d{3})[Aa](\d{2})[a-zA-Z]?\.jpg$", re.IGNORECASE)
 # Leitura dos datasets
 # ---------------------------------------------------------------------------
 
+# Lê BGR uint8 de um caminho com caracteres não-ASCII.
 def read_image(path):
-    """Lê BGR uint8 de um caminho com caracteres não-ASCII."""
     data = np.fromfile(str(path), np.uint8)
     if data.size == 0:
         return None
     return cv2.imdecode(data, cv2.IMREAD_COLOR)
 
 
+# Rótulos a partir do nome: [idade]_[género]_[etnia]_[data].jpg.chip.jpg.
+# Devolve (tabela válida, lista de ficheiros com nome malformado).
 def load_utkface(folder):
-    """Rótulos a partir do nome: [idade]_[género]_[etnia]_[data].jpg.chip.jpg.
-    Devolve (tabela válida, lista de ficheiros com nome malformado)."""
     rows, bad = [], []
     for p in sorted(folder.iterdir()):
         m = UTK_RE.match(p.name)
@@ -175,8 +67,8 @@ def load_utkface(folder):
     return pd.DataFrame(rows), bad
 
 
+# FG-NET: nome [pessoa]A[idade][sufixo opcional].JPG. Sem género/etnia.
 def load_fgnet(folder):
-    """FG-NET: nome [pessoa]A[idade][sufixo opcional].JPG. Sem género/etnia."""
     rows, bad = [], []
     for p in sorted((folder / "images").iterdir()):
         m = FGNET_RE.match(p.name)
@@ -208,10 +100,10 @@ def make_split(df, split_file, seed):
     return split
 
 
+# Split fixo 70/15/15 estratificado por grupo etário × género.
+# Criado uma vez e guardado; execuções seguintes reutilizam-no, para que um
+# eventual fine-tuning use exatamente as mesmas partições (sem fuga).
 def get_split(df, split_file, seed):
-    """Split fixo 70/15/15 estratificado por grupo etário × género.
-    Criado uma vez e guardado; execuções seguintes reutilizam-no, para que um
-    eventual fine-tuning use exatamente as mesmas partições (sem fuga)."""
     if split_file.exists():
         split = pd.read_csv(split_file)
         print(f"[split] reutilizado: {split_file.relative_to(ROOT)}")
@@ -229,11 +121,8 @@ def softmax_row(z):
 # Modelo: SCRFD (deteção) + genderage (idade/género)
 # ---------------------------------------------------------------------------
 
+# Deteção + recorte 96×96 + genderage, como no InsightFace.
 class GenderAgePipeline:
-    """Deteção + recorte 96×96 + genderage, como no InsightFace.
-
-    Os modelos são lidos de models/buffalo_l/ (ver models/README.md; pesos não
-    comerciais, não redistribuir). Só CPU: é o onnxruntime instalado."""
 
     def __init__(self, det_size=320, det_thresh=0.3, pad_frac=0.10):
         from insightface.model_zoo.attribute import Attribute
@@ -252,8 +141,8 @@ class GenderAgePipeline:
         self.pad_frac = pad_frac
         self.in_size = self.ga.input_size[0]     # 96
 
+    # Recorte centrado na bbox, lado = 1,5 × max(w, h) (InsightFace).
     def crop(self, img, bbox):
-        """Recorte centrado na bbox, lado = 1,5 × max(w, h) (InsightFace)."""
         from insightface.utils import face_align
         x1, y1, x2, y2 = bbox[:4]
         scale = self.in_size / (max(x2 - x1, y2 - y1) * 1.5)
@@ -296,13 +185,9 @@ class GenderAgePipeline:
                 "t_det_ms": t_det, "t_ga_ms": t_ga}
 
 
+# Modelo multi-tarefa próprio (models/attributes/multitask.onnx) sobre um
+# recorte 112 no template do AffectNet (já feito pelo prepare_crops.py).
 class MultiTaskPipeline:
-    """Modelo multi-tarefa próprio (models/attributes/multitask.onnx) sobre um
-    recorte 112 no template do AffectNet (já feito pelo prepare_crops.py).
-
-    Entrada do ONNX: float32 (1, 3, 112, 112) BGR 0–255 (normalização dentro
-    do grafo). Saída `age`: 8 logits de década + μ + log σ² (idade/100);
-    `gender`: 2 logits (0 = Male, 1 = Female). Só CPU."""
 
     def __init__(self, model_path=MT_MODEL, config_path=MT_CONFIG):
         for f in [model_path, config_path]:
@@ -387,9 +272,9 @@ def gender_metrics(d):
     return result
 
 
+# Para cada limiar t: fração de caras com confiança ≥ t (cobertura) e
+# métricas de género nesse subconjunto. As restantes seriam 'incertas'.
 def coverage_curve(d):
-    """Para cada limiar t: fração de caras com confiança ≥ t (cobertura) e
-    métricas de género nesse subconjunto. As restantes seriam 'incertas'."""
     rows = []
     for t in np.round(np.arange(0.50, 1.0, 0.025), 3):
         keep = d[d["gender_conf"] >= t]
@@ -425,9 +310,9 @@ def age_mae(d):
     return float((d["age_pred"] - d["age"]).abs().mean())
 
 
+# Para cada largura máxima W: fração de caras com intervalo ≤ W (a idade
+# é mostrada; as restantes ficam "incertas") e métricas nesse subconjunto.
 def width_curve(d):
-    """Para cada largura máxima W: fração de caras com intervalo ≤ W (a idade
-    é mostrada; as restantes ficam "incertas") e métricas nesse subconjunto."""
     rows = []
     for w in np.arange(5.0, 45.01, 2.5):
         keep = d[d["age_width"] <= w]
@@ -503,8 +388,8 @@ def save_fig(fig, path):
     plt.close(fig)
 
 
+# Escreve 'valor\nn=…' por cima de cada barra.
 def bar_labels(ax, values, counts, fmt):
-    """Escreve 'valor\\nn=…' por cima de cada barra."""
     values = list(values)
     counts = list(counts)
     for i in range(len(values)):
@@ -619,8 +504,8 @@ def worst_errors(d, k):
     return d.nlargest(k, "abs_err")
 
 
+# image_path(file) → caminho da imagem que o modelo viu.
 def plot_worst(d, args, path, k=16):
-    """image_path(file) → caminho da imagem que o modelo viu."""
     worst = worst_errors(d, k)
     cols = 8
     rows = int(np.ceil(len(worst) / cols))
@@ -676,9 +561,9 @@ def data_dir(args):
     return ROOT / "data" / "FGNET"
 
 
+# Caminho da imagem que o modelo vê: o recorte 112 (multitask) ou a
+# imagem original (genderage).
 def image_path(f, args):
-    """Caminho da imagem que o modelo vê: o recorte 112 (multitask) ou a
-    imagem original (genderage)."""
     if args.is_mt:
         # Recortes 112 (template AffectNet) do prepare_crops.py; sem deteção aqui.
         if args.is_utk:
@@ -726,8 +611,8 @@ def load_data(args):
     return df, bad
 
 
+# det_score de cada recorte (manifest do prepare_crops.py).
 def manifest_det_scores(args):
-    """det_score de cada recorte (manifest do prepare_crops.py)."""
     if args.is_utk:
         name = "utkface"
     else:
@@ -794,8 +679,8 @@ def ethnicity_table(d):
     return pd.DataFrame(rows)
 
 
+# {valor da coluna key: {coluna: valor}} para as colunas pedidas.
 def table_to_dict(table, key, columns):
-    """{valor da coluna key: {coluna: valor}} para as colunas pedidas."""
     small = table.set_index(key)[columns]
     return small.to_dict(orient="index")
 

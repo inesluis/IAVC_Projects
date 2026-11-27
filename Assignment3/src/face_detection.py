@@ -1,25 +1,5 @@
-"""
-Module 2 — Face Detection
-Two back-ends selectable at run time:
-
-  SCRFDDetector   — InsightFace SCRFD (primary, PDF-recommended)
-                    Returns 5-point landmarks (right-eye, left-eye, nose-tip,
-                    right-mouth, left-mouth) needed for face alignment.
-
-  MediaPipeFaceDetector — Google MediaPipe (lightweight alternative)
-                    Returns 6 keypoints mapped to the same 5-point order
-                    (ear points are discarded).
-
-Both implement the same interface:
-    detector.detect(frame: Frame) -> list[Detection]
-
-Usage
------
-    from src.face_detection import SCRFDDetector, MediaPipeFaceDetector
-
-    det = SCRFDDetector(det_size=(640, 640), conf_threshold=0.5)
-    detections = det.detect(frame)
-"""
+# Module 2 — Face Detection
+# Two back-ends selectable at run time:
 from __future__ import annotations
 import abc
 from typing import List
@@ -35,50 +15,14 @@ class FaceDetector(abc.ABC):
     # Common interface for all face-detection back-ends 
 
     @abc.abstractmethod
-    def detect(self, frame: Frame) -> List[Detection]:
-        """
-        Parameters
-        ----------
-        frame : Frame
-            Output of Module 1.
-
-        Returns
-        -------
-        list of Detection
-            One Detection per face, ordered by descending confidence.
-        """
+    def detect(self, frame: Frame) -> List[Detection]: ...  # abstract
 
 # ---------------------------------------------------------------------------
 # Back-end 1 — InsightFace SCRFD  (PDF primary recommendation)
 # ---------------------------------------------------------------------------
 
+# Face detector backed by InsightFace SCRFD.
 class SCRFDDetector(FaceDetector):
-    """
-    Face detector backed by InsightFace SCRFD.
-
-    SCRFD is a family of efficient SOTA detectors developed by Jia Guo et al.
-    (ICLR 2022, https://arxiv.org/abs/2105.04714). It is part of the
-    InsightFace project and returns 5-point facial landmarks alongside
-    bounding boxes and confidence scores.
-
-    Model weights are downloaded automatically to ~/.insightface on first use.
-    Academic / research use — check InsightFace licence before redistribution.
-
-    Parameters
-    ----------
-    model_name : str
-        InsightFace model pack name.  'buffalo_sc' is a small single-model
-        pack that includes only face detection (SCRFD-500MF).
-        Use 'buffalo_l' for a larger, more accurate model.
-    det_size : tuple[int, int]
-        Detection input resolution fed to the ONNX model.  Larger = slower
-        but better on small faces.  Must be a multiple of 32.
-    conf_threshold : float
-        Detections below this confidence are discarded.
-    gpu : bool
-        Use CUDA execution provider when True; fall back to CPU when False
-        or when CUDA is unavailable.
-    """
 
     def __init__(
         self,
@@ -129,36 +73,8 @@ class SCRFDDetector(FaceDetector):
 # Back-end 2 — Google MediaPipe  (lightweight alternative)
 # ---------------------------------------------------------------------------
 
+# Face detector backed by Google MediaPipe Face Detection (Tasks API, v0.10+).
 class MediaPipeFaceDetector(FaceDetector):
-    """
-    Face detector backed by Google MediaPipe Face Detection (Tasks API, v0.10+).
-
-    Uses the BlazeFace model via the MediaPipe Tasks vision API.
-    Model file is downloaded automatically to ~/.cache/mediapipe/ on first use.
-
-    Two model variants:
-      model_selection=0  short-range (≤2 m, blaze_face_short_range.tflite) — default
-      model_selection=1  full-range  (≤5 m, blaze_face_full_range_sparse.tflite)
-
-    MediaPipe Tasks returns 6 normalised keypoints per face:
-      0 left-eye, 1 right-eye, 2 nose-tip, 3 mouth-centre, 4 left-ear, 5 right-ear
-
-    Remapped to the InsightFace 5-point convention:
-      right-eye(MP[1]), left-eye(MP[0]), nose(MP[2]), right-mouth(MP[3]), left-mouth(MP[3])
-    Mouth corners: MediaPipe gives one mouth-centre point; it is duplicated — OK for
-    display/approximate alignment, not for high-accuracy recognition.
-    Ear points are discarded.
-
-    Parameters
-    ----------
-    model_selection : int
-        0 for short-range (default), 1 for full-range.
-    conf_threshold : float
-        Minimum detection confidence.
-    model_dir : str or Path, optional
-        Directory to cache the downloaded .tflite model.
-        Defaults to ~/.cache/mediapipe/.
-    """
 
     # MediaPipe Tasks keypoint order → InsightFace 5-point order
     # InsightFace: [right_eye, left_eye, nose, right_mouth, left_mouth]
@@ -257,23 +173,8 @@ _BACKENDS = {
     "mediapipe": MediaPipeFaceDetector,
 }
 
+# Convenience factory.
 def build_detector(backend: str = "scrfd", **kwargs) -> FaceDetector:
-    """
-    Convenience factory.
-
-    Parameters
-    ----------
-    backend : str
-        'scrfd'      — InsightFace SCRFD (default, 5-pt landmarks)
-        'mediapipe'  — Google MediaPipe (lightweight)
-    **kwargs
-        Forwarded to the chosen detector constructor.
-
-    Examples
-    --------
-    >>> det = build_detector("scrfd", det_size=(320, 320), conf_threshold=0.4)
-    >>> det = build_detector("mediapipe", model_selection=1)
-    """
     key = backend.lower()
     if key not in _BACKENDS:
         raise ValueError(f"Unknown backend {backend!r}. Choose from {list(_BACKENDS)}")

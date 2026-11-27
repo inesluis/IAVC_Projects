@@ -1,43 +1,4 @@
-"""
-train_multitask.py — Treino do modelo multi-tarefa do M4 (B3).
-
-Um backbone ResNet-18 (ImageNet) partilhado (stem + layer1–3) e um bloco
-convolucional por tarefa (3 cópias do layer4, cada uma com GAP + FC):
-
-    idade      10 saídas = 8 logits de década (0–9 … 70+) + μ + log σ²  (idade/100)
-    género      2 saídas (rótulo de género do dataset: 0 = Male, 1 = Female)
-    expressão   8 saídas (expressão visível, ordem do AffectNet Kaggle:
-                0 anger · 1 disgust · 2 fear · 3 happy · 4 sad · 5 surprise ·
-                6 neutral · 7 contempt)
-
-Treino em duas fases (Ponto de Situação §1.4, D4):
-    Fase 1 — UTKFace `train` (recortes data/crops112/utkface/): parte partilhada
-             + idade + género. Melhor época em `val` por MAE/10 + (1 − F1 macro).
-    Fase 2 — AffectNet `train`: só o bloco da expressão. A parte partilhada e os
-             blocos da idade e do género ficam congelados E em .eval() (BatchNorm).
-             Melhor época pelo macro-F1 em AffectNet `val`.
-
-No fim da fase 1 calibra-se o intervalo da idade (k = percentil 80 de
-|idade − μ|/σ em UTKFace `val`). No fim da fase 2 exporta-se para ONNX
-(models/attributes/multitask.onnx), valida-se contra o PyTorch e mede-se o
-tempo por cara em CPU (onnxruntime).
-
-Entrada do modelo (e do ONNX): float32 (N, 3, 112, 112), **BGR, 0–255**, recorte
-no template do AffectNet (to_attr_crop). A conversão BGR→RGB e a normalização
-ImageNet estão DENTRO do modelo, para o src/attributes.py não poder divergir.
-
-O UTKFace `test` e o AffectNet `test` NUNCA são lidos neste script.
-
-Uso (sempre com o .venv ativo):
-    python train_multitask.py --smoke          # teste rápido (results/tmp/multitask_smoke/)
-    python train_multitask.py --phase 1        # fase 1 + calibração do k
-    python train_multitask.py --phase 2        # fase 2 + exportação ONNX + benchmark
-    python train_multitask.py                  # tudo seguido (--phase all)
-
-Saídas:
-    models/attributes/phase1_best.pt, phase2_best.pt, multitask.onnx  (não vão para o git)
-    results/multitask/config.json, history_phase{1,2}.csv, curves_phase{1,2}.png
-"""
+# train_multitask.py — Treino do modelo multi-tarefa do M4 (B3).
 
 import argparse
 import copy
@@ -92,8 +53,8 @@ IMG_EXT = [".jpg", ".jpeg", ".png"]
 # Utilitários
 # ---------------------------------------------------------------------------
 
+# Lê BGR uint8 de um caminho com caracteres não-ASCII ("2º Ano").
 def read_image(path):
-    """Lê BGR uint8 de um caminho com caracteres não-ASCII ("2º Ano")."""
     data = np.fromfile(str(path), np.uint8)
     if data.size == 0:
         return None
@@ -134,8 +95,8 @@ def env_info(dev):
     }
 
 
+# Junta `updates` (chaves de topo) ao config.json existente.
 def update_config(out_dir, updates):
-    """Junta `updates` (chaves de topo) ao config.json existente."""
     path = out_dir / "config.json"
     cfg = {}
     if path.exists():
@@ -154,16 +115,16 @@ def read_crop(p):
     return img
 
 
+# Lê as imagens para um array uint8 (N, 112, 112, 3) BGR (cache em RAM).
 def load_images(paths, desc):
-    """Lê as imagens para um array uint8 (N, 112, 112, 3) BGR (cache em RAM)."""
     out = np.empty((len(paths), IMG_SIZE, IMG_SIZE, 3), np.uint8)
     for i in tqdm(range(len(paths)), desc=desc, leave=False):
         out[i] = read_crop(paths[i])
     return out
 
 
+# Caminhos dos recortes do UTKFace (coluna dst do manifest).
 def crop_paths(df):
-    """Caminhos dos recortes do UTKFace (coluna dst do manifest)."""
     paths = []
     for p in df["dst"]:
         paths.append(CROPS / p)
@@ -178,11 +139,8 @@ def to_gpu(images, dev):
 # Dados
 # ---------------------------------------------------------------------------
 
+# UTKFace `train` e `val` (recortes 112, template AffectNet).
 def load_utkface_split(min_det_score=0.5):
-    """UTKFace `train` e `val` (recortes 112, template AffectNet).
-
-    Exclui as imagens sem recorte (falhas do prepare_crops.py) e, só no `train`,
-    os recortes com det_score < min_det_score. O `test` não é devolvido."""
     man = pd.read_csv(CROPS / "manifest.csv")
     man = man[man["dataset"] == "utkface"].copy()
     man["file"] = man["dst"].str.split("/").str[-1]
@@ -232,8 +190,8 @@ def subsample(df, n, seed):
 # Aumentos de dados (no batch, em tensores; só no treino)
 # ---------------------------------------------------------------------------
 
+# Fator aleatório 0,8–1,2 por imagem, com forma (N, 1, 1, 1).
 def random_factor(n, dev):
-    """Fator aleatório 0,8–1,2 por imagem, com forma (N, 1, 1, 1)."""
     return torch.empty(n, 1, 1, 1, device=dev).uniform_(0.8, 1.2)
 
 
@@ -292,8 +250,8 @@ def black_borders(x, border_p, border_max):
     return x.masked_fill(mask[:, None], 0.0)
 
 
+# x: float (N, 3, H, W) BGR 0–255. Flip, escala/translação, cor, bordas pretas.
 def augment(x, border_p, border_max):
-    """x: float (N, 3, H, W) BGR 0–255. Flip, escala/translação, cor, bordas pretas."""
     x = flip_and_scale(x)
     x = color_jitter(x)
     x = black_borders(x, border_p, border_max)
@@ -304,11 +262,8 @@ def augment(x, border_p, border_max):
 # Modelo
 # ---------------------------------------------------------------------------
 
+# ResNet-18: stem + layer1–3 partilhados; 3 cópias do layer4 + GAP + FC.
 class MultiTaskNet(nn.Module):
-    """ResNet-18: stem + layer1–3 partilhados; 3 cópias do layer4 + GAP + FC.
-
-    forward(x) com x float (N, 3, H, W) BGR 0–255 → (age[N,10], gender[N,2],
-    expression[N,8]). Pré-processamento (BGR→RGB + normalização ImageNet) incluído."""
 
     def __init__(self, pretrained=True):
         super().__init__()
@@ -348,10 +303,10 @@ class MultiTaskNet(nn.Module):
         f = self.trunk(x)
         return self.head("age", f), self.head("gender", f), self.head("expr", f)
 
+    # Fase 1: treinam partilhado + idade + género (expressão congelada).
+    # Fase 2: só a expressão treina; o resto fica congelado e em .eval().
+    # Chamar no início de cada época (model.train() repõe tudo em treino).
     def set_phase(self, phase):
-        """Fase 1: treinam partilhado + idade + género (expressão congelada).
-        Fase 2: só a expressão treina; o resto fica congelado e em .eval().
-        Chamar no início de cada época (model.train() repõe tudo em treino)."""
         self.train()
         if phase == 1:
             frozen = [self.expr_block, self.expr_fc]
@@ -365,8 +320,8 @@ class MultiTaskNet(nn.Module):
             for p in m.parameters():
                 p.requires_grad_(False)
 
+    # Começa μ na média e log σ² na variância das idades de treino.
     def init_age_bias(self, ages01):
-        """Começa μ na média e log σ² na variância das idades de treino."""
         with torch.no_grad():
             self.age_fc.bias[N_DECADES] = float(ages01.mean())
             self.age_fc.bias[N_DECADES + 1] = float(np.log(ages01.var()))
@@ -376,8 +331,8 @@ class MultiTaskNet(nn.Module):
 # Perdas e previsões
 # ---------------------------------------------------------------------------
 
+# Saída da idade → (logits de década, μ (/100), log σ² limitado).
 def age_losses(out, decade, age01):
-    """Saída da idade → (logits de década, μ (/100), log σ² limitado)."""
     out = out.float()
     logits = out[:, :N_DECADES]
     mu = out[:, N_DECADES]
@@ -388,8 +343,8 @@ def age_losses(out, decade, age01):
 
 
 @torch.inference_mode()
+# Saídas em float32 (sem autocast) para os índices todos de X (uint8 NHWC).
 def predict(model, X, tasks, batch=512):
-    """Saídas em float32 (sem autocast) para os índices todos de X (uint8 NHWC)."""
     model.eval()
     outs = {}
     for t in tasks:
@@ -405,8 +360,8 @@ def predict(model, X, tasks, batch=512):
     return result
 
 
+# → (idade prevista em anos, σ em anos).
 def age_from_output(out):
-    """→ (idade prevista em anos, σ em anos)."""
     mu = np.clip(out[:, N_DECADES] * AGE_SCALE, AGE_MIN, AGE_MAX)
     logvar = np.clip(out[:, N_DECADES + 1], LOGVAR_MIN, LOGVAR_MAX)
     sigma = np.exp(0.5 * logvar) * AGE_SCALE
@@ -445,8 +400,8 @@ def phase2_metrics(out, df):
 # Treino
 # ---------------------------------------------------------------------------
 
+# AdamW + aquecimento linear (10 % dos passos, máx. 500) + cosseno até 1 %.
 def make_optim(params, lr, wd, total_steps):
-    """AdamW + aquecimento linear (10 % dos passos, máx. 500) + cosseno até 1 %."""
     opt = torch.optim.AdamW(params, lr=lr, weight_decay=wd)
     warm = max(1, min(total_steps // 10, 500))
 
@@ -460,8 +415,8 @@ def make_optim(params, lr, wd, total_steps):
     return opt, sched
 
 
+# Lista de batches de índices, por ordem aleatória (drop_last, por causa da BatchNorm).
 def batch_indices(n, batch, gen, max_batches):
-    """Lista de batches de índices, por ordem aleatória (drop_last, por causa da BatchNorm)."""
     perm = torch.randperm(n, generator=gen)
     nb = n // batch                                   # drop_last (BatchNorm)
     if max_batches is not None:
@@ -538,8 +493,8 @@ def star(improved):
 
 # --- Fase 1 ------------------------------------------------------------------
 
+# Uma época da fase 1. Devolve as perdas médias [total, CE década, NLL, CE género].
 def epoch_phase1(model, Xtr, y_dec, y_age, y_gen, opt, sched, params, gen, args, dev):
-    """Uma época da fase 1. Devolve as perdas médias [total, CE década, NLL, CE género]."""
     model.set_phase(1)
     sums = torch.zeros(4, device=dev)
     nb = 0
@@ -639,8 +594,8 @@ def train_phase1(model, dev, args, out_dir, models_dir):
     return best
 
 
+# k = percentil `coverage` de |idade − μ|/σ em UTKFace val.
 def calibrate_k(age_out, df, coverage):
-    """k = percentil `coverage` de |idade − μ|/σ em UTKFace val."""
     age_pred, sigma = age_from_output(age_out)
     err = np.abs(age_pred - df["age"].to_numpy())
     k = float(np.percentile(err / sigma, coverage * 100))
@@ -665,8 +620,8 @@ def calibrate_k(age_out, df, coverage):
 
 # --- Fase 2 ------------------------------------------------------------------
 
+# Uma época da fase 2. Devolve a perda média.
 def epoch_phase2(model, Xtr, y, class_w, opt, sched, params, gen, args, dev):
-    """Uma época da fase 2. Devolve a perda média."""
     model.set_phase(2)
     loss_sum = torch.zeros((), device=dev)
     nb = 0
@@ -832,8 +787,8 @@ def validation_images(args):
     return x.transpose(0, 3, 1, 2).astype(np.float32)
 
 
+# Diferença máxima entre o ONNX e o PyTorch, por saída.
 def compare_onnx_torch(model, sess, x):
-    """Diferença máxima entre o ONNX e o PyTorch, por saída."""
     m = copy.deepcopy(model).cpu().eval()
     with torch.inference_mode():
         ref = m(torch.from_numpy(x))
@@ -958,8 +913,8 @@ def parse_args():
     return ap.parse_args()
 
 
+# Partes do config.json que não dependem do treino.
 def base_config(args, dev):
-    """Partes do config.json que não dependem do treino."""
     age_decoding = (f"idade = clip(μ·{AGE_SCALE:.0f}, {AGE_MIN:.0f}, {AGE_MAX:.0f}); "
                     f"σ = exp(0.5·clip(log σ², {LOGVAR_MIN}, {LOGVAR_MAX}))·{AGE_SCALE:.0f}")
     return {

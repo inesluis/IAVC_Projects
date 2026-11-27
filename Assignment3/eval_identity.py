@@ -1,34 +1,5 @@
-"""
-eval_identity.py — Identity recognition evaluation
-Evaluates Rank-1, FAR, FRR and threshold sensitivity on a small gallery.
-
-REQUIRES (physical setup):
-  - For each person: enrolment images (used to build gallery templates)
-                   + test images (separate, NOT used in enrolment)
-  - Minimum: 2 people, 3+ enrolment images + 3+ test images each
-  - Recommended: 3-5 people, 5-10 images each, varied pose/light/expression
-
-Folder structure expected:
-  data/identity_eval/
-    Alice/
-      enrol/   ← photos used to build the gallery template
-        001.jpg
-        002.jpg
-        ...
-      test/    ← photos used only for evaluation (never seen during enrol)
-        001.jpg
-        ...
-    Bob/
-      enrol/
-      test/
-
-Usage
------
-    python eval_identity.py                        # uses data/identity_eval/
-    python eval_identity.py --data path/to/folder
-    python eval_identity.py --threshold 0.35 0.40 0.45  # sweep thresholds
-    python eval_identity.py --plot results/identity_eval.png
-"""
+# eval_identity.py — Identity recognition evaluation
+# Evaluates Rank-1, FAR, FRR and threshold sensitivity on a small gallery.
 from __future__ import annotations
 
 import argparse
@@ -51,8 +22,8 @@ def _load_image(path: Path) -> np.ndarray | None:
     return img
 
 
+# Detect + align all images in folder. Returns list[FaceCrop].
 def _crops_from_folder(folder: Path, aligner, detector) -> list:
-    """Detect + align all images in folder. Returns list[FaceCrop]."""
     from src.data_types import Frame
     crops = []
     for p in sorted(folder.iterdir()):
@@ -77,15 +48,13 @@ def _crops_from_folder(folder: Path, aligner, detector) -> list:
 # Evaluation
 # ---------------------------------------------------------------------------
 
+# Returns dict with tp, fp, fn, tn, rank1, far, frr for given threshold.
 def evaluate_threshold(
     gallery,
     embedder,
     test_embeddings: dict[str, list],  # name → list[Embedding]
     threshold: float,
 ) -> dict:
-    """
-    Returns dict with tp, fp, fn, tn, rank1, far, frr for given threshold.
-    """
     gallery.threshold = threshold
     tp = fp = fn = tn = 0
     rank1_correct = rank1_total = 0

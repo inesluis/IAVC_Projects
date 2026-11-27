@@ -1,31 +1,5 @@
-"""
-Module 5 — Identity Recognition
-ArcFace embeddings (InsightFace buffalo_sc) + small gallery (<20 identities).
-
-Pipeline:
-  FaceCrop (112×112) → ArcFaceEmbedder → Embedding (512-d L2-norm)
-                                        → IdentityGallery.identify()
-                                        → (name, cosine_similarity)
-
-Gallery persistence: <path>.npz (vectors) + <path>.json (metadata/threshold).
-Deletion: gallery.remove(name) or gallery.clear(); save() overwrites files.
-
-Usage
------
-    from src.identity import ArcFaceEmbedder, IdentityGallery
-
-    embedder = ArcFaceEmbedder()
-    gallery  = IdentityGallery(threshold=0.4)
-
-    # enrol
-    embs = embedder.embed_all(crops)
-    gallery.enrol("Alice", embs)
-    gallery.save("gallery/gallery")
-
-    # identify
-    emb = embedder.embed(crop)
-    name, sim = gallery.identify(emb)   # ("Alice", 0.72) or ("Unknown", 0.31)
-"""
+# Module 5 — Identity Recognition
+# ArcFace embeddings (InsightFace buffalo_sc) + small gallery (<20 identities).
 from __future__ import annotations
 
 import json
@@ -41,16 +15,9 @@ from .data_types import Embedding, FaceCrop
 # ArcFace embedder
 # ---------------------------------------------------------------------------
 
+# Wraps InsightFace buffalo_sc recognition model.
+# Downloads model weights on first use (~100 MB to ~/.insightface/).
 class ArcFaceEmbedder:
-    """
-    Wraps InsightFace buffalo_sc recognition model.
-    Downloads model weights on first use (~100 MB to ~/.insightface/).
-
-    Parameters
-    ----------
-    gpu : bool
-        Use CUDA if available; falls back to CPU automatically.
-    """
 
     def __init__(self, gpu: bool = False):
         providers = (
@@ -73,8 +40,8 @@ class ArcFaceEmbedder:
                 "Try: pip install insightface --upgrade"
             )
 
+    # Extract L2-normalised 512-d embedding from one FaceCrop.
     def embed(self, crop: FaceCrop) -> Embedding:
-        """Extract L2-normalised 512-d embedding from one FaceCrop."""
         img = crop.image
         if img.shape[:2] != (112, 112):
             img = cv2.resize(img, (112, 112), interpolation=cv2.INTER_LINEAR)
@@ -93,23 +60,8 @@ class ArcFaceEmbedder:
 # Identity gallery
 # ---------------------------------------------------------------------------
 
+# Small-gallery (<20 identities) cosine-similarity identity store.
 class IdentityGallery:
-    """
-    Small-gallery (<20 identities) cosine-similarity identity store.
-
-    Each identity is represented by a single mean template: the average of all
-    enrolment embeddings, re-normalised to unit length.
-
-    Identification: dot-product of L2-normalised query vs templates equals
-    cosine similarity.  Returns "Unknown" when best similarity < threshold.
-
-    Parameters
-    ----------
-    threshold : float
-        Cosine similarity cutoff.  Below this → "Unknown".
-        Calibrate on a held-out validation set (not on test results).
-        Typical range: 0.3–0.5 for in-the-wild conditions.
-    """
 
     _MAX_IDENTITIES = 20
 
@@ -141,12 +93,10 @@ class IdentityGallery:
     # ------------------------------------------------------------------
     # Enrolment
 
+    # Add or update an identity.  If the name already exists, the template is
+    # recomputed from the new embeddings only (not merged with old ones).
+    # Call enrol() again with more images to update/refine.
     def enrol(self, name: str, embeddings: list[Embedding]) -> None:
-        """
-        Add or update an identity.  If the name already exists, the template is
-        recomputed from the new embeddings only (not merged with old ones).
-        Call enrol() again with more images to update/refine.
-        """
         if not embeddings:
             raise ValueError("Need at least one embedding to enrol.")
         if self.size >= self._MAX_IDENTITIES and name not in self._names:
@@ -168,8 +118,8 @@ class IdentityGallery:
             self._templates = np.vstack([self._templates, template[np.newaxis]])
             self._enrol_counts[name] = len(embeddings)
 
+    # Remove an identity. Returns True if it existed.
     def remove(self, name: str) -> bool:
-        """Remove an identity. Returns True if it existed."""
         if name not in self._names:
             return False
         idx = self._names.index(name)
@@ -178,8 +128,8 @@ class IdentityGallery:
         self._enrol_counts.pop(name, None)
         return True
 
+    # Remove all identities.
     def clear(self) -> None:
-        """Remove all identities."""
         self._names.clear()
         self._templates = np.empty((0, 512), dtype=np.float32)
         self._enrol_counts.clear()
@@ -187,15 +137,8 @@ class IdentityGallery:
     # ------------------------------------------------------------------
     # Identification
 
+    # Match one embedding against gallery templates.
     def identify(self, embedding: Embedding) -> tuple[str, float]:
-        """
-        Match one embedding against gallery templates.
-
-        Returns
-        -------
-        (name, similarity)   if best cosine similarity ≥ threshold
-        ("Unknown", sim)     otherwise
-        """
         if self.size == 0:
             return "Unknown", 0.0
         # dot product of unit vectors = cosine similarity
@@ -214,11 +157,9 @@ class IdentityGallery:
     # ------------------------------------------------------------------
     # Persistence (deletion mechanism required by §13)
 
+    # Save gallery to <path>.npz + <path>.json.
+    # Overwrite any existing files — no raw images, vectors only.
     def save(self, path: str | Path) -> None:
-        """
-        Save gallery to <path>.npz + <path>.json.
-        Overwrite any existing files — no raw images, vectors only.
-        """
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         np.savez(
@@ -234,8 +175,8 @@ class IdentityGallery:
             json.dumps(meta, indent=2), encoding='utf-8'
         )
 
+    # Load gallery from <path>.npz + <path>.json. Replaces current state.
     def load(self, path: str | Path) -> None:
-        """Load gallery from <path>.npz + <path>.json. Replaces current state."""
         path = Path(path)
         npz_path = path.with_suffix('.npz')
         if not npz_path.exists():

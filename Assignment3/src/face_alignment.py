@@ -1,37 +1,6 @@
-"""
-Module 3 — Face Alignment
-Warps each detected face to a canonical frontal-face template using the
-5-point facial landmarks produced by Module 2.
-
-Standard approach (PDF §4.1 / InsightFace convention):
-  - Similarity transform estimated between the 5 detected landmarks and the
-    ArcFace 112×112 canonical template (Deng et al., CVPR 2019).
-  - The transform maps landmarks → template and cv2.warpAffine applies it
-    forward; identical to insightface.utils.face_align.norm_crop.
-
-Deviation from PDF / extras documented here
--------------------------------------------
-1. Fallback bbox crop: when landmarks are None (MediaPipe failure, low
-   confidence) the face is cropped from the bounding box and resized.
-   The FaceCrop.aligned flag distinguishes the two cases so downstream
-   modules can filter or weight accordingly.
-
-2. Scalable output size: `out_size` defaults to 112 (ArcFace / recognition),
-   but can be set to 224 for ViT-based attribute models.  The canonical
-   template is scaled proportionally so alignment geometry is preserved.
-
-3. Laplacian blur score: each FaceCrop carries `laplacian_var`, the variance
-   of the Laplacian on the grayscale crop.  Blurry crops (< ~50) can be
-   flagged as uncertain in downstream modules without discarding detections.
-
-Usage
------
-    from src.face_alignment import FaceAligner
-    aligner = FaceAligner(out_size=112)
-    crops = aligner.align_all(frame, detections)
-    # crops[i].image  → (112, 112, 3) BGR aligned face
-    # crops[i].aligned → True if landmark-based, False if bbox fallback
-"""
+# Module 3 — Face Alignment
+# Warps each detected face to a canonical frontal-face template using the
+# 5-point facial landmarks produced by Module 2.
 from __future__ import annotations
 
 import cv2
@@ -54,20 +23,8 @@ _ARCFACE_DST_112 = np.array([
 ], dtype=np.float32)
 
 
+# Align detected faces to a canonical frontal template.
 class FaceAligner:
-    """
-    Align detected faces to a canonical frontal template.
-
-    Parameters
-    ----------
-    out_size : int
-        Side length (pixels) of the square output crop.
-        112  — ArcFace / face recognition models (default)
-        224  — ViT-based age-gender / expression models
-    blur_threshold : float
-        Laplacian variance below this value is considered blurry.
-        Stored in FaceCrop; nothing is discarded — caller decides.
-    """
 
     def __init__(self, out_size: int = 112, blur_threshold: float = 50.0):
         self._out_size = out_size
@@ -79,8 +36,8 @@ class FaceAligner:
     # ------------------------------------------------------------------
     # Public API
 
+    # Align one face. Returns a FaceCrop with the warped image.
     def align(self, frame: Frame, detection: Detection) -> FaceCrop:
-        """Align one face. Returns a FaceCrop with the warped image."""
         if detection.landmarks is not None:
             crop, aligned = self._warp_affine(frame.image, detection.landmarks)
         else:
@@ -95,9 +52,9 @@ class FaceAligner:
             laplacian_var=lv,
         )
 
+    # Align every detection in a frame. Order preserved.
     def align_all(self, frame: Frame,
                   detections: list[Detection]) -> list[FaceCrop]:
-        """Align every detection in a frame. Order preserved."""
         return [self.align(frame, d) for d in detections]
 
     @property
@@ -111,22 +68,11 @@ class FaceAligner:
     # ------------------------------------------------------------------
     # Internal helpers
 
+    # Estimate similarity transform: canonical template → detected landmarks,
+    # then warp the image so the face lands on the canonical grid.
     def _warp_affine(
         self, image: np.ndarray, landmarks: np.ndarray
     ) -> tuple[np.ndarray, bool]:
-        """
-        Estimate similarity transform: canonical template → detected landmarks,
-        then warp the image so the face lands on the canonical grid.
-
-        Same convention as InsightFace `norm_crop` (the preprocessing ArcFace
-        was trained with): M is the least-squares similarity landmarks →
-        template, and cv2.warpAffine applies it forward (image → crop).
-        Note: the least-squares fit is not symmetric, so estimating
-        template → landmarks and warping with WARP_INVERSE_MAP gives a
-        slightly different crop (up to ~3 px at the corners).
-        Fix 2026-11-26: previously M was template → landmarks without
-        WARP_INVERSE_MAP, so the crop sampled the wrong region (black).
-        """
         try:
             # skimage>=0.26: from_estimate replaces the deprecated estimate()
             tform = trans.SimilarityTransform.from_estimate(landmarks, self._dst)
@@ -148,10 +94,10 @@ class FaceAligner:
         )
         return crop, True
 
+    # Plain bbox crop + resize — fallback when landmarks unavailable.
     def _bbox_crop(
         self, image: np.ndarray, bbox: np.ndarray
     ) -> tuple[np.ndarray, bool]:
-        """Plain bbox crop + resize — fallback when landmarks unavailable."""
         h, w = image.shape[:2]
         x1, y1, x2, y2 = bbox.astype(int)
         x1, y1 = max(0, x1), max(0, y1)
@@ -163,10 +109,10 @@ class FaceAligner:
         crop = cv2.resize(crop, (s, s), interpolation=cv2.INTER_LINEAR)
         return crop, False
 
+    # Derive a rough bbox from landmarks when transform estimation fails.
     def _bbox_crop_from_landmarks(
         self, image: np.ndarray, landmarks: np.ndarray
     ) -> tuple[np.ndarray, bool]:
-        """Derive a rough bbox from landmarks when transform estimation fails."""
         x1, y1 = landmarks.min(axis=0).astype(int)
         x2, y2 = landmarks.max(axis=0).astype(int)
         pad = max(10, (x2 - x1) // 4)

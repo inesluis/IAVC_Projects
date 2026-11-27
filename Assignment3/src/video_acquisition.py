@@ -1,24 +1,13 @@
-"""
-Module 1 — Video Acquisition
-Wraps OpenCV VideoCapture for webcam or video-file input.
-Outputs Frame objects with timestamp and FPS metadata.
-"""
+# Module 1 — Video Acquisition
+# Wraps OpenCV VideoCapture for webcam or video-file input.
+# Outputs Frame objects with timestamp and FPS metadata.
 import time
 import cv2
 import numpy as np
 from .data_types import Frame
 
+# Thin wrapper over cv2.VideoCapture.
 class VideoSource:
-    """
-    Thin wrapper over cv2.VideoCapture.
-
-    Parameters
-    ----------
-    source : int or str
-        0 (or any int) for webcam index; path string for video file.
-    width, height : int, optional
-        Request a capture resolution from the webcam.  Ignored for files.
-    """
 
     def __init__(self, source: int | str = 0,
                  width: int | None = None,
@@ -67,13 +56,8 @@ class VideoSource:
     # ------------------------------------------------------------------
     # Read
 
+    # Read the next frame.
     def read(self) -> Frame | None:
-        """
-        Read the next frame.
-
-        Returns None when the source is exhausted (end of file or camera
-        disconnected).
-        """
         ok, image = self._cap.read()
         if not ok or image is None:
             return None

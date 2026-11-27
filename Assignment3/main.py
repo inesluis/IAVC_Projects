@@ -1,33 +1,6 @@
-"""
-Stages 1–3 entry point — Modules 1, 2, 3, 5
-Captures frames from webcam (or video file), detects faces, aligns crops,
-and optionally runs identity recognition against a small gallery.
-
-Usage
------
-    python main.py                              # webcam, SCRFD, 640px
-    python main.py --source video.mp4           # video file
-    python main.py --detector mediapipe         # lightweight back-end
-    python main.py --det-size 320               # faster (smaller det window)
-    python main.py --conf 0.4                   # lower confidence threshold
-    python main.py --crop-size 224              # 224×224 crops (ViT models)
-    python main.py --cpu                        # force CPU for SCRFD
-    python main.py --benchmark                  # timing only, no window
-    python main.py --identity                   # enable M5 identity recognition
-    python main.py --identity --gallery g/g     # load/save gallery at g/g.npz
-    python main.py --identity --threshold 0.45  # identity cosine threshold
-
-Controls
---------
-    Q / ESC  — quit
-    S        — save current frame + crops as PNG files
-    C        — toggle crop panel visibility
-    E        — enrol identity (with --identity): prompts name in terminal,
-               then collects crops from the next 5 detected frames
-    R        — remove identity from gallery (prompts name in terminal)
-    L        — list gallery identities to terminal
-    T        — print per-frame timing to terminal
-"""
+# Stages 1–3 entry point — Modules 1, 2, 3, 4, 5
+# Captures frames from webcam (or video file), detects faces, aligns crops,
+# and optionally runs identity recognition against a small gallery.
 from __future__ import annotations
 
 import argparse
@@ -38,7 +11,7 @@ import cv2
 import numpy as np
 
 from src import VideoSource, build_detector, FaceAligner, RuntimeMonitor
-from src.data_types import Detection, FaceCrop
+from src.data_types import AttributePrediction, Detection, FaceCrop
 
 
 # ---------------------------------------------------------------------------
@@ -50,6 +23,7 @@ def _draw_detections(
     detections: list[Detection],
     crops: list[FaceCrop],
     identities: list[tuple[str, float]] | None = None,
+    attributes: list[AttributePrediction] | None = None,
 ) -> np.ndarray:
     out = image.copy()
     for i, (det, crop) in enumerate(zip(detections, crops)):
@@ -93,6 +67,19 @@ def _draw_detections(
         if det.landmarks is not None:
             for px, py in det.landmarks.astype(int):
                 cv2.circle(out, (px, py), 3, (0, 100, 255), -1)
+
+        # M4 attribute overlay below bbox
+        if attributes and i < len(attributes):
+            attr = attributes[i]
+            lo, hi = attr.age_range
+            conf_flag = " ?" if attr.uncertain else ""
+            line1 = f"{attr.gender[0]} {attr.age:.0f}y ({lo}-{hi}){conf_flag}"
+            line2 = f"{attr.expression} {attr.expression_probs[attr.expression]:.0%}"
+            attr_col = (200, 200, 200) if not attr.uncertain else (100, 180, 255)
+            cv2.putText(out, line1, (x1, y2 + 14),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.45, attr_col, 1, cv2.LINE_AA)
+            cv2.putText(out, line2, (x1, y2 + 28),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.45, attr_col, 1, cv2.LINE_AA)
     return out
 
 
@@ -122,11 +109,13 @@ def _draw_stats(
     det_ms: float,
     align_ms: float,
     id_ms: float,
+    attr_ms: float,
     backend: str,
     gallery_size: int,
     collecting: bool,
     paused: bool = False,
     identity_enabled: bool = False,
+    attributes_enabled: bool = False,
 ) -> None:
     lines = [
         f"FPS: {fps:.1f}{'  [PAUSED]' if paused else ''}",
@@ -136,6 +125,8 @@ def _draw_stats(
     if identity_enabled:
         id_state = "ON" if id_ms > 0 or gallery_size >= 0 else "OFF"
         lines.append(f"ID [{id_state}]: {id_ms:.1f}ms  Gallery: {gallery_size}")
+    if attributes_enabled:
+        lines.append(f"Attr: {attr_ms:.1f}ms")
     if collecting:
         lines.append("*** COLLECTING ENROLMENT ***")
 
@@ -177,6 +168,14 @@ def run(args: argparse.Namespace) -> None:
     aligner = FaceAligner(out_size=args.crop_size)
     print(f"[Module 3] FaceAligner ready (out_size={args.crop_size})")
 
+    # Module 4 — Attribute estimation (optional)
+    estimator = None
+    if args.attributes:
+        from src.attributes import AttributeEstimator
+        print("[Module 4] Loading AttributeEstimator (multitask ONNX)...")
+        estimator = AttributeEstimator()
+        print("[Module 4] Ready  (age / gender / expression)")
+
     # Module 5 — Identity (optional)
     embedder = None
     gallery = None
@@ -196,6 +195,7 @@ def run(args: argparse.Namespace) -> None:
             gallery.threshold))
 
     monitor = RuntimeMonitor(window=60)
+    attributes_enabled = estimator is not None
     fps_display = 30.0
     frame_times: deque[float] = deque(maxlen=15)
     saved_count = 0
@@ -203,6 +203,7 @@ def run(args: argparse.Namespace) -> None:
     print_timing = False
     show_monitor = False
     paused = False
+    attr_ms = 0.0
     frozen_vis: np.ndarray | None = None   # last rendered frame shown while paused
     identity_enabled = embedder is not None
 
@@ -243,6 +244,14 @@ def run(args: argparse.Namespace) -> None:
                 crops = aligner.align_all(frame, detections)
             aln_ms = monitor._modules["alignment"][-1] if "alignment" in monitor._modules else 0.0
 
+            # Module 4 — attribute estimation
+            attr_ms = 0.0
+            attr_preds: list[AttributePrediction] | None = None
+            if estimator and attributes_enabled and crops:
+                with monitor.measure("attributes"):
+                    attr_preds = estimator.predict(crops)
+                attr_ms = monitor._modules["attributes"][-1] if "attributes" in monitor._modules else 0.0
+
             # Module 5 — embed + identify
             id_ms = 0.0
             identities: list[tuple[str, float]] | None = None
@@ -280,17 +289,19 @@ def run(args: argparse.Namespace) -> None:
                 aligned_n = sum(1 for c in crops if c.aligned)
                 print(f"frame={frame.frame_idx:05d}  faces={len(detections):2d}  "
                       f"aligned={aligned_n}  det={det_ms:.1f}ms  "
-                      f"aln={aln_ms:.1f}ms  id={id_ms:.1f}ms  total={total_ms:.1f}ms")
+                      f"aln={aln_ms:.1f}ms  attr={attr_ms:.1f}ms  "
+                      f"id={id_ms:.1f}ms  total={total_ms:.1f}ms")
                 continue
 
             # Visualise
-            vis = _draw_detections(frame.image, detections, crops, identities)
+            vis = _draw_detections(frame.image, detections, crops, identities, attr_preds)
             frame_times.append(time.perf_counter() - t0)
             fps_display = 1.0 / (sum(frame_times) / len(frame_times))
             _draw_stats(
-                vis, fps_display, len(detections), det_ms, aln_ms, id_ms,
+                vis, fps_display, len(detections), det_ms, aln_ms, id_ms, attr_ms,
                 args.detector, gallery.size if gallery else 0, collecting,
                 paused=paused, identity_enabled=identity_enabled,
+                attributes_enabled=attributes_enabled,
             )
             frozen_vis = vis.copy()
 
@@ -330,6 +341,10 @@ def run(args: argparse.Namespace) -> None:
             elif key == ord("i") and embedder is not None:
                 identity_enabled = not identity_enabled
                 print(f"Identity module {'ON' if identity_enabled else 'OFF'}")
+
+            elif key == ord("a") and estimator is not None:
+                attributes_enabled = not attributes_enabled
+                print(f"Attributes module {'ON' if attributes_enabled else 'OFF'}")
 
             elif key == ord("t"):
                 print_timing = not print_timing
@@ -399,6 +414,9 @@ def _parse() -> argparse.Namespace:
                    help="Force CPU for SCRFD and ArcFace.")
     p.add_argument("--benchmark", action="store_true",
                    help="Print per-frame timing, no window.")
+    # Module 4 flags
+    p.add_argument("--attributes", action="store_true",
+                   help="Enable attribute estimation (Module 4): age, gender, expression.")
     # Module 5 flags
     p.add_argument("--identity", action="store_true",
                    help="Enable identity recognition (Module 5).")

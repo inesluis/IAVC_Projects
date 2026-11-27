@@ -1,23 +1,5 @@
-"""
-calibrate_threshold.py — Identity threshold calibration
-Finds the optimal cosine similarity threshold from eval_identity.py results.
-
-Reports:
-  - EER threshold: where FAR == FRR (equal error rate)
-  - Best Rank-1 threshold: maximises Rank-1 identification rate
-  - Best F1 threshold: maximises F1 = 2*TP / (2*TP + FP + FN)
-
-Usage
------
-    # After running eval_identity.py:
-    python calibrate_threshold.py
-
-    # Custom results file:
-    python calibrate_threshold.py --results path/to/identity_eval.json
-
-    # Finer sweep (re-runs eval at more thresholds):
-    python calibrate_threshold.py --sweep --cpu
-"""
+# calibrate_threshold.py — Identity threshold calibration
+# Finds the optimal cosine similarity threshold from eval_identity.py results.
 from __future__ import annotations
 
 import argparse
@@ -30,8 +12,8 @@ import numpy as np
 _DEFAULT_RESULTS = Path("results/identity_eval.json")
 
 
+# Threshold where |FAR - FRR| is minimised (Equal Error Rate).
 def _eer_threshold(results: list[dict]) -> dict:
-    """Threshold where |FAR - FRR| is minimised (Equal Error Rate)."""
     thrs  = np.array([r["threshold"] for r in results])
     fars  = np.array([r["far"]       for r in results])
     frrs  = np.array([r["frr"]       for r in results])

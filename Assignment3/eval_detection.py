@@ -1,28 +1,5 @@
-"""
-eval_detection.py — WIDER FACE validation evaluation
-Evaluates SCRFD (and optionally MediaPipe) on WIDER FACE val split.
-
-Metrics: Precision / Recall / AP  (IoU ≥ 0.5, VOC 11-point interpolation)
-Subsets: All | Small (h<32) | Medium (32≤h<96) | Large (h≥96)
-         Occluded (occlusion>0) | Atypical pose | Clear (blur=0)
-
-Usage
------
-    # Quick test (100 images)
-    python eval_detection.py --max-images 100
-
-    # Full val set, SCRFD
-    python eval_detection.py
-
-    # Compare SCRFD vs MediaPipe (slow)
-    python eval_detection.py --detector both
-
-    # Different det window size
-    python eval_detection.py --det-size 320
-
-    # Save PR curve plot
-    python eval_detection.py --plot pr_curve.png
-"""
+# eval_detection.py — WIDER FACE validation evaluation
+# Evaluates SCRFD (and optionally MediaPipe) on WIDER FACE val split.
 from __future__ import annotations
 
 import argparse
@@ -59,11 +36,9 @@ class FaceAnnotation(NamedTuple):
         return (self.x2 - self.x1) * (self.y2 - self.y1)
 
 
+# Returns {relative_img_path: [FaceAnnotation, ...]}
+# Boxes with w=0 or h=0 (degenerate) are skipped.
 def parse_annotations(ann_file: Path) -> dict[str, list[FaceAnnotation]]:
-    """
-    Returns {relative_img_path: [FaceAnnotation, ...]}
-    Boxes with w=0 or h=0 (degenerate) are skipped.
-    """
     annotations: dict[str, list[FaceAnnotation]] = {}
     with open(ann_file, encoding='utf-8') as f:
         lines = [l.rstrip() for l in f]
@@ -99,12 +74,10 @@ def parse_annotations(ann_file: Path) -> dict[str, list[FaceAnnotation]]:
 # IoU
 # ---------------------------------------------------------------------------
 
+# box : (4,)   [x1,y1,x2,y2]
+# gts : (N,4)
+# returns (N,) IoU values
 def iou(box: np.ndarray, gts: np.ndarray) -> np.ndarray:
-    """
-    box : (4,)   [x1,y1,x2,y2]
-    gts : (N,4)
-    returns (N,) IoU values
-    """
     ix1 = np.maximum(box[0], gts[:, 0])
     iy1 = np.maximum(box[1], gts[:, 1])
     ix2 = np.minimum(box[2], gts[:, 2])
@@ -120,8 +93,8 @@ def iou(box: np.ndarray, gts: np.ndarray) -> np.ndarray:
 # AP computation (VOC 11-point interpolation)
 # ---------------------------------------------------------------------------
 
+# 11-point interpolated AP (VOC 2007 style).
 def compute_ap(recalls: np.ndarray, precisions: np.ndarray) -> float:
-    """11-point interpolated AP (VOC 2007 style)."""
     ap = 0.0
     for t in np.linspace(0.0, 1.0, 11):
         p = precisions[recalls >= t]
@@ -133,8 +106,8 @@ def compute_ap(recalls: np.ndarray, precisions: np.ndarray) -> float:
 # Subset definitions
 # ---------------------------------------------------------------------------
 
+# True = this annotation counts for the subset evaluation.
 def _subset_mask(faces: list[FaceAnnotation], subset: str) -> list[bool]:
-    """True = this annotation counts for the subset evaluation."""
     if subset == "all":
         return [not f.invalid for f in faces]
     if subset == "small":
@@ -156,6 +129,7 @@ def _subset_mask(faces: list[FaceAnnotation], subset: str) -> list[bool]:
 # Core evaluation
 # ---------------------------------------------------------------------------
 
+# Returns dict with keys: ap, precision_curve, recall_curve, timing_ms, n_images, n_gt, n_det
 def evaluate(
     annotations: dict[str, list[FaceAnnotation]],
     img_root: Path,
@@ -165,9 +139,6 @@ def evaluate(
     iou_threshold: float = 0.5,
     max_images: int | None = None,
 ) -> dict:
-    """
-    Returns dict with keys: ap, precision_curve, recall_curve, timing_ms, n_images, n_gt, n_det
-    """
     from src import build_detector
     from src.data_types import Frame
 

@@ -1,7 +1,6 @@
 # Assignment 3 — Real-Time Facial Analysis and Identity Recognition
 
-Laptop-based application: webcam → face detection → alignment → identity recognition.  
-Age/gender/expression (Module 4) integrated when available from partner.
+Laptop-based application: webcam → face detection → alignment → age/gender/expression estimation → identity recognition.
 
 ## Requirements
 
@@ -15,14 +14,23 @@ Models download automatically on first run:
 - **SCRFD** (face detection) → `~/.insightface/models/buffalo_sc/`
 - **ArcFace** (identity) → same location, ~20 MB total
 
+The attribute model must be placed manually (not redistributed via git):
+- `models/attributes/multitask.onnx` (~107 MB) — ResNet-18 multitask model trained on UTKFace + AffectNet
+
 ## Running
 
 ```bash
 # Basic — webcam, detection + alignment only
 python main.py
 
+# With attribute estimation (age, gender, expression)
+python main.py --attributes
+
 # With identity recognition
 python main.py --identity
+
+# Full pipeline (attributes + identity)
+python main.py --attributes --identity
 
 # Video file input
 python main.py --source video.mp4
@@ -49,6 +57,7 @@ python main.py --benchmark
 | `C` | Toggle aligned crop panel |
 | `S` | Save current frame + crops as PNG |
 | `M` | Toggle runtime monitor overlay |
+| `A` | Toggle attribute module on/off (runtime, requires `--attributes`) |
 | `I` | Toggle identity module on/off (runtime) |
 | `E` | Enrol identity — collects 5 frames, prompts name in terminal |
 | `R` | Remove identity from gallery (prompts name) |
@@ -80,6 +89,14 @@ data/identity_eval/
     test/
 ```
 
+Build gallery from folder (batch enrolment):
+
+```bash
+python enrol_from_folder.py                          # reads data/identity_eval/*/enrol/
+python enrol_from_folder.py --data data/identity_eval --gallery gallery/gallery
+python enrol_from_folder.py --cpu
+```
+
 Gallery is saved to `gallery/gallery.npz` + `gallery/gallery.json`.  
 Delete both files to clear the gallery (deletion mechanism per §13).
 
@@ -87,22 +104,38 @@ Delete both files to clear the gallery (deletion mechanism per §13).
 
 ```
 src/
-  data_types.py       # Frame, Detection, FaceCrop, Embedding, AttributePrediction
+  data_types.py         # Frame, Detection, FaceCrop, Embedding, AttributePrediction
   video_acquisition.py  # Module 1 — VideoSource
   face_detection.py     # Module 2 — SCRFDDetector, MediaPipeFaceDetector
   face_alignment.py     # Module 3 — FaceAligner
+  attr_alignment.py     # ArcFace→AffectNet template conversion (used by M4)
+  attributes.py         # Module 4 — AttributeEstimator (age/gender/expression)
   identity.py           # Module 5 — ArcFaceEmbedder, IdentityGallery
   monitor.py            # Module 7 — RuntimeMonitor
-main.py                 # Pipeline entry point (Stages 1–3)
-eval_detection.py       # WIDER FACE evaluation
+main.py                 # Pipeline entry point
+eval_detection.py       # WIDER FACE evaluation (SCRFD + MediaPipe)
+eval_age_gender.py      # Age/gender evaluation on UTKFace / FG-NET
+eval_expression.py      # Expression evaluation on AffectNet / BTFER
 eval_identity.py        # Identity Rank-1 / FAR / FRR evaluation
 calibrate_threshold.py  # Threshold calibration from eval results
+enrol_from_folder.py    # Batch-enrol gallery from data/identity_eval/*/enrol/
 data/
   wider_face/           # WIDER FACE val split (download separately)
   identity_eval/        # Per-person enrol/ and test/ photos (create manually)
 gallery/                # Saved gallery (auto-created on first enrolment)
 results/                # Evaluation outputs (plots, JSON stats)
 ```
+
+## Model references and licences
+
+| Model | Source | Licence |
+|-------|--------|---------|
+| SCRFD (buffalo_sc face detector) | [InsightFace](https://github.com/deepinsight/insightface) — Guo et al., ICLR 2022 | Non-commercial research only |
+| ArcFace (MobileFaceNet embedder) | [InsightFace](https://github.com/deepinsight/insightface) — Deng et al., CVPR 2019 | Non-commercial research only |
+| Multitask ResNet-18 (age/gender/expression) | Trained by project team on UTKFace + AffectNet | Weights not redistributed |
+| MediaPipe Face Detector | [Google MediaPipe](https://github.com/google/mediapipe) | Apache 2.0 |
+
+Model weights for SCRFD and ArcFace are downloaded automatically by `insightface` and stored locally. They must not be redistributed.
 
 ## Known limitations
 

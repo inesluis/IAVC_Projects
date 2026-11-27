@@ -1,57 +1,4 @@
-"""
-M4 — Estimação de atributos (modelo multi-tarefa próprio)
-=========================================================
-
-Uma passagem por frame dá, para cada cara:
-  - **idade aparente**: valor (μ) e intervalo de incerteza μ ± k·σ;
-  - **rótulo de género do dataset** (UTKFace: "Male" / "Female") + confiança;
-  - **expressão visível** (8 classes do AffectNet) + probabilidades.
-
-Não estima a identidade de género da pessoa nem o seu estado emocional: o
-género é a categoria atribuída pelos anotadores do UTKFace e a expressão é a
-configuração facial visível, com rótulos do AffectNet.
-
-Modelo
-------
-`models/attributes/multitask.onnx` (`train_multitask.py`): ResNet-18 ImageNet,
-parte partilhada (stem + layer1–3) e uma cópia do layer4 + GAP + FC por tarefa.
-  - entrada  `input`      float32 (N, 3, 112, 112), **BGR 0–255**; a conversão
-                          BGR→RGB e a normalização ImageNet estão dentro do
-                          grafo (D10), por isso aqui não se normaliza;
-  - saída    `age`        (N, 10) = 8 logits de década + μ + log σ² (idade/100);
-             `gender`     (N, 2)  logits, 0 = Male, 1 = Female;
-             `expression` (N, 8)  logits, ordem das pastas do AffectNet.
-
-Entrada do módulo
------------------
-Os MESMOS `FaceCrop` de 112 (template ArcFace) que vão para o M5. Cada recorte
-passa pela `to_attr_crop` (semelhança fixa → template do AffectNet, D3), que é
-exatamente o que o treino viu. Recortes de 224 também funcionam.
-
-Incerteza (D11, limiares escolhidos na validação — Ponto de Situação §3.7)
---------------------------------------------------------------------------
-`uncertain = True` se houver pelo menos um motivo:
-  "expression"  confiança da expressão < 0,50        (AffectNet val)
-  "gender"      confiança do rótulo de género < 0,80 (UTKFace val)
-  "age"         largura do intervalo 2kσ > 25 anos   (UTKFace val)
-  "blur"        FaceCrop.laplacian_var < 50
-  "unaligned"   FaceCrop.aligned == False (a to_attr_crop assume o template ArcFace)
-O contrato só tem um booleano; `predict_with_reasons` devolve também os
-motivos, para a UI poder esconder só o atributo duvidoso.
-
-k = 1,621 é o percentil 80 de |idade − μ| / σ em UTKFace val: o intervalo
-cobre ~80 % das idades no UTKFace test (80,2 %), mas só 51,5 % no FG-NET —
-fora do domínio de treino a cobertura é menor.
-
-Uso
----
-    from src.attributes import AttributeEstimator
-    estimator = AttributeEstimator()                 # carrega o ONNX uma vez
-    preds = estimator.predict(face_crops)            # list[AttributePrediction]
-    pairs = estimator.predict_with_reasons(face_crops)   # [(pred, ["gender"]), ...]
-
-Teste rápido: `python -m src.attributes` (ver `_selftest`).
-"""
+# M4 — Estimação de atributos (modelo multi-tarefa próprio)
 from __future__ import annotations
 
 import math
@@ -94,9 +41,9 @@ def softmax(z):
     return e / e.sum(axis=1, keepdims=True)
 
 
+# M4: idade aparente (+ intervalo), rótulo de género do dataset e
+# expressão visível, num só *batch* ONNX por frame (CPU).
 class AttributeEstimator:
-    """M4: idade aparente (+ intervalo), rótulo de género do dataset e
-    expressão visível, num só *batch* ONNX por frame (CPU)."""
 
     def __init__(self, model_path=DEFAULT_MODEL, k=AGE_K,
                  expr_min_conf=EXPR_MIN_CONF, gender_min_conf=GENDER_MIN_CONF,
@@ -120,17 +67,17 @@ class AttributeEstimator:
     # ------------------------------------------------------------------
     # API pública
 
+    # Uma `AttributePrediction` por recorte, pela mesma ordem.
     def predict(self, face_crops):
-        """Uma `AttributePrediction` por recorte, pela mesma ordem."""
         preds = []
         for pred, reasons in self.predict_with_reasons(face_crops):
             preds.append(pred)
         return preds
 
+    # Como `predict`, mas devolve também os motivos de "incerto"
+    # ("expression", "gender", "age", "blur", "unaligned"); lista vazia =
+    # todos os atributos acima dos limiares.
     def predict_with_reasons(self, face_crops):
-        """Como `predict`, mas devolve também os motivos de "incerto"
-        ("expression", "gender", "age", "blur", "unaligned"); lista vazia =
-        todos os atributos acima dos limiares."""
         if len(face_crops) == 0:
             return []
         x = self.to_batch(face_crops)
@@ -143,9 +90,9 @@ class AttributeEstimator:
     # ------------------------------------------------------------------
     # Passos internos
 
+    # Recortes ArcFace → template do AffectNet → float32 (N, 3, 112, 112)
+    # BGR 0–255 (sem normalizar: está dentro do ONNX).
     def to_batch(self, face_crops):
-        """Recortes ArcFace → template do AffectNet → float32 (N, 3, 112, 112)
-        BGR 0–255 (sem normalizar: está dentro do ONNX)."""
         imgs = []
         for fc in face_crops:
             imgs.append(to_attr_crop(fc.image, ATTR_SIZE))
@@ -153,8 +100,8 @@ class AttributeEstimator:
         x = x.transpose(0, 3, 1, 2)     # (N, 3, 112, 112)
         return x.astype(np.float32)
 
+    # Corre o ONNX e descodifica, vetorizado.
     def infer(self, x):
-        """Corre o ONNX e descodifica, vetorizado."""
         age, gender, expr = self.session.run(["age", "gender", "expression"],
                                              {self.input_name: x})
         mu = np.clip(age[:, N_DECADES] * AGE_SCALE, AGE_MIN, AGE_MAX)
@@ -163,8 +110,8 @@ class AttributeEstimator:
         return {"mu": mu, "sigma": sigma,
                 "gender_prob": softmax(gender), "expr_prob": softmax(expr)}
 
+    # Lista dos motivos de "incerto" de uma cara (D11).
     def uncertain_reasons(self, expr_conf, gender_conf, width, face_crop):
-        """Lista dos motivos de "incerto" de uma cara (D11)."""
         reasons = []
         if expr_conf < self.expr_min_conf:
             reasons.append("expression")
@@ -178,8 +125,8 @@ class AttributeEstimator:
             reasons.append("unaligned")
         return reasons
 
+    # `AttributePrediction` da cara i + motivos de "incerto".
     def make_prediction(self, raw, i, face_crop):
-        """`AttributePrediction` da cara i + motivos de "incerto"."""
         mu = float(raw["mu"][i])
         half = self.k * float(raw["sigma"][i])
 
@@ -239,8 +186,8 @@ def _load_detector():
     return det
 
 
+# Todas as caras da imagem, como `Detection`.
 def _detect_all(det, img):
-    """Todas as caras da imagem, como `Detection`."""
     from .data_types import Detection
     boxes, kpss = det.detect(img, input_size=(320, 320))
     dets = []
@@ -261,10 +208,10 @@ def _best_detection(dets):
     return best
 
 
+# N imagens do UTKFace test pelo mesmo caminho do prepare_crops.py
+# (margem → SCRFD-10GF → FaceAligner(112)). Devolve os recortes e as
+# linhas correspondentes do predictions.csv.
 def _utkface_crops(det, aligner, n):
-    """N imagens do UTKFace test pelo mesmo caminho do prepare_crops.py
-    (margem → SCRFD-10GF → FaceAligner(112)). Devolve os recortes e as
-    linhas correspondentes do predictions.csv."""
     import cv2
     import pandas as pd
     from .data_types import Frame
@@ -297,9 +244,9 @@ def _jpeg(img):
     return cv2.imdecode(buf, cv2.IMREAD_COLOR)
 
 
+# (a) recorte AffectNet passado pelo mesmo JPEG q95 gravado em
+# data/crops112 → deve bater com o CSV a ~1e-4.
 def _check_reproduction(est, crops, ref):
-    """(a) recorte AffectNet passado pelo mesmo JPEG q95 gravado em
-    data/crops112 → deve bater com o CSV a ~1e-4."""
     imgs = []
     for fc in crops:
         imgs.append(_jpeg(to_attr_crop(fc.image, ATTR_SIZE)))
@@ -323,8 +270,8 @@ def _check_reproduction(est, crops, ref):
         print("    → ATENÇÃO: não reproduz o CSV")
 
 
+# (b) `predict()` direto (sem JPEG) → difere só pelo efeito do JPEG.
 def _show_predictions(est, crops, ref):
-    """(b) `predict()` direto (sem JPEG) → difere só pelo efeito do JPEG."""
     print("\n1b) predict() direto (sem JPEG) vs. CSV:")
     print(f"    {'ficheiro':<40} {'real':>4} {'CSV μ':>6} {'idade':>5} "
           f"{'intervalo':>10} {'género':>14} {'expressão':>16}  motivos")
@@ -340,8 +287,8 @@ def _show_predictions(est, crops, ref):
               f"{pred.expression:>9} {e_conf:.2f}  {motivos}")
 
 
+# Lista vazia e tempo por batch (CPU).
 def _check_timing(est, crops, reps):
-    """Lista vazia e tempo por batch (CPU)."""
     import platform
     import time
 
@@ -361,8 +308,8 @@ def _check_timing(est, crops, reps):
         print(f"    {n} cara(s): {ms:6.2f} ms/batch  ({ms / n:.2f} ms/cara)")
 
 
+# Opcional --image: todas as caras de uma imagem.
 def _check_image(est, det, aligner, path):
-    """Opcional --image: todas as caras de uma imagem."""
     from .data_types import Frame
 
     img = _imread(path)
@@ -386,15 +333,15 @@ def _second(pair):
     return pair[1]
 
 
+# 1) Reprodução do results/age_gender_multitask/predictions.csv em N
+# imagens do UTKFace test, pelo mesmo caminho do prepare_crops.py
+# (margem → SCRFD-10GF → FaceAligner(112)):
+# (a) recorte AffectNet passado pelo mesmo JPEG q95 gravado em
+# data/crops112 → deve bater com o CSV a ~1e-4;
+# (b) `predict()` direto (sem JPEG) → difere só pelo efeito do JPEG.
+# 2) Lista vazia e tempo por batch (CPU).
+# 3) Opcional --image: todas as caras de uma imagem.
 def _selftest():
-    """1) Reprodução do results/age_gender_multitask/predictions.csv em N
-          imagens do UTKFace test, pelo mesmo caminho do prepare_crops.py
-          (margem → SCRFD-10GF → FaceAligner(112)):
-          (a) recorte AffectNet passado pelo mesmo JPEG q95 gravado em
-              data/crops112 → deve bater com o CSV a ~1e-4;
-          (b) `predict()` direto (sem JPEG) → difere só pelo efeito do JPEG.
-       2) Lista vazia e tempo por batch (CPU).
-       3) Opcional --image: todas as caras de uma imagem."""
     import argparse
     import sys
     from .face_alignment import FaceAligner

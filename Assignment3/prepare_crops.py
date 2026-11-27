@@ -1,42 +1,4 @@
-"""
-B2 §2.3 — Recortes de 112 para os atributos (template do AffectNet, D3)
-=======================================================================
-
-Gera, uma só vez, os recortes que o modelo multi-tarefa vê no treino e na
-avaliação, com EXATAMENTE o mesmo pré-processamento que a app:
-
-    imagem → margem preta → SCRFD-10GF (cara de maior confiança, 5 landmarks)
-           → FaceAligner(112) (template ArcFace) → to_attr_crop (template AffectNet)
-
-O AffectNet NÃO passa por aqui: já vem no template do AffectNet
-(`check_affectnet_alignment.py`, D3).
-
-Margem preta
-------------
-As imagens do UTKFace (200×200) e do BTFER (256×256) estão cortadas rente à
-cara e, sem contexto, o detetor falha ou devolve caixas cortadas. Por omissão
-usa-se 0,1 do lado (a margem do baseline, D7, com 100 % de deteções no UTKFace
-`test`). Se não houver deteção, tenta-se UMA vez com `--retry-pad` (0,5); a
-margem usada fica registada no manifest. A margem só serve para o detetor:
-o recorte final é sempre o alinhado.
-
-Saídas
-------
-  data/crops112/utkface/<mesmo nome>
-  data/crops112/btfer/<Classe>/<mesmo nome>
-  data/crops112/fgnet/<mesmo nome>
-  data/crops112/manifest.csv       uma linha por imagem com recorte (score,
-                                   margem usada, tamanho da cara, nitidez,
-                                   fração de borda preta no recorte)
-  results/crops112_failures.csv    imagens sem deteção (nem com a 2.ª margem)
-  results/crops112_summary.json    contagens por dataset, parâmetros e tempo
-
-Utilização
-----------
-    python prepare_crops.py                       # os três datasets
-    python prepare_crops.py --datasets btfer --limit 20   # teste rápido
-    python prepare_crops.py --overwrite           # refaz os que já existem
-"""
+# B2 §2.3 — Recortes de 112 para os atributos (template do AffectNet, D3)
 import argparse
 import json
 import platform
@@ -79,8 +41,8 @@ def images_in(folder):
     return files
 
 
+# (origem, destino relativo a data/crops112) para cada imagem.
 def list_images(name):
-    """(origem, destino relativo a data/crops112) para cada imagem."""
     items = []
     if name == "utkface":
         for p in images_in(DATA / "UTKFace"):
@@ -99,8 +61,8 @@ def list_images(name):
     return items
 
 
+# Margem → SCRFD → FaceAligner(112) → to_attr_crop.
 class Cropper:
-    """Margem → SCRFD → FaceAligner(112) → to_attr_crop."""
 
     def __init__(self, det_size, det_thresh, pad, retry_pad):
         from insightface.model_zoo.scrfd import SCRFD
@@ -115,8 +77,8 @@ class Cropper:
             self.pads.append(retry_pad)
         self.aligner = FaceAligner(out_size=112)
 
+    # Cara de maior confiança, ou None.
     def detect_best(self, img):
-        """Cara de maior confiança, ou None."""
         boxes, kpss = self.det.detect(img, input_size=(self.det_size, self.det_size))
         if boxes is None or len(boxes) == 0 or kpss is None:
             return None, 0
@@ -203,8 +165,8 @@ def dataset_summary(name, rows, n_items, counts, seconds):
     return s
 
 
+# Recorta um dataset; acrescenta a `rows` e `fails`. Devolve o resumo.
 def process_dataset(name, crop, args, done, rows, fails):
-    """Recorta um dataset; acrescenta a `rows` e `fails`. Devolve o resumo."""
     items = list_images(name)
     if args.limit:
         items = items[:args.limit]

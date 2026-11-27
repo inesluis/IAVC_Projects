@@ -1,40 +1,4 @@
-"""
-eval_expression.py — Avaliação da expressão visível do modelo multi-tarefa (B4).
-
-Corre o models/attributes/multitask.onnx (saída `expression`, 8 classes do
-AffectNet Kaggle: 0 anger · 1 disgust · 2 fear · 3 happy · 4 sad · 5 surprise ·
-6 neutral · 7 contempt) em CPU (onnxruntime) e calcula, por conjunto:
-accuracy, balanced accuracy, P/R/F1 macro, P/R/F1 por classe, matriz de
-confusão e curva cobertura/accuracy da confiança (probabilidade máxima).
-
-Conjuntos (--sets):
-    val    AffectNet `val` (8 classes) — para escolher o limiar de "incerto".
-    test   AffectNet `test` oficial (8 classes) — INTRA-dataset. Correr uma vez.
-           Gera também `affectnet_test_7cls` (sem contempt, argmax sobre [:7]),
-           linha complementar comparável com o cross.
-    btfer  BTFER, recortes data/crops112/btfer/<Classe> (to_attr_crop) —
-           CROSS-dataset, sem retreino, 7 classes comuns. Regra D8: argmax sobre
-           logits[:, :7]; mapeamento PELO NOME (Angry, Disgust, Fear, Happy,
-           Neutral, Sad, Surprise → 0, 1, 2, 3, 6, 4, 5); diagnóstico da % de
-           imagens que cairiam em "contempt" no argmax de 8 classes.
-
-"Expressão visível" = configuração facial observável, não o estado emocional.
-
-Uso (com o .venv ativo):
-    python eval_expression.py                       # val + test + btfer
-    python eval_expression.py --sets val            # só a validação (limiares)
-    python eval_expression.py --conf-threshold 0.5  # + métricas com esse limiar
-    python eval_expression.py --summary-only        # só refaz summary + tabela
-
-Saídas: results/expression/<conjunto>/{predictions.csv, metrics.json,
-confusion.csv, confusion.png, coverage.csv, coverage.png},
-results/expression/summary.json e intra_vs_cross.csv.
-
-O summary.json e o intra_vs_cross.csv juntam TODOS os conjuntos com
-<conjunto>/metrics.json em disco (não só os corridos agora), e os tempos
-juntam-se aos do summary.json anterior. Assim, correr só `--sets val` não
-apaga o test nem o BTFER, e o test não precisa de voltar a correr.
-"""
+# eval_expression.py — Avaliação da expressão visível do modelo multi-tarefa (B4).
 import argparse
 import json
 import platform
@@ -75,8 +39,8 @@ SET_ORDER = ["affectnet_val", "affectnet_test", "affectnet_test_7cls", "btfer"]
 # Utilitários
 # ---------------------------------------------------------------------------
 
+# Lê BGR uint8 de um caminho com caracteres não-ASCII ("2º Ano").
 def read_image(path):
-    """Lê BGR uint8 de um caminho com caracteres não-ASCII ("2º Ano")."""
     data = np.fromfile(str(path), np.uint8)
     if data.size == 0:
         return None
@@ -143,9 +107,9 @@ def load_batch(paths):
     return np.stack(imgs).transpose(0, 3, 1, 2).astype(np.float32)
 
 
+# multitask.onnx em CPU; entrada float32 (N, 3, 112, 112) BGR 0–255.
+# → (logits (N, 8), ms por imagem só na inferência).
 def run_model(sess, paths, batch, desc):
-    """multitask.onnx em CPU; entrada float32 (N, 3, 112, 112) BGR 0–255.
-    → (logits (N, 8), ms por imagem só na inferência)."""
     input_name = sess.get_inputs()[0].name
     out = []
     t_inf = 0.0
@@ -205,9 +169,9 @@ def metrics(y, pred, labels):
     }
 
 
+# Para cada limiar t: cobertura (fração com confiança ≥ t) e métricas
+# nesse subconjunto. As restantes seriam marcadas "incerto".
 def coverage_curve(y, pred, conf):
-    """Para cada limiar t: cobertura (fração com confiança ≥ t) e métricas
-    nesse subconjunto. As restantes seriam marcadas "incerto"."""
     rows = []
     for t in np.round(np.arange(0.0, 1.0, 0.05), 2):
         keep = conf >= t
@@ -231,8 +195,8 @@ def at_threshold(y, pred, conf, t):
     return result
 
 
+# D8: % de imagens do BTFER em que o argmax de 8 classes seria "contempt".
 def contempt_diagnostic(df, logits, y):
-    """D8: % de imagens do BTFER em que o argmax de 8 classes seria "contempt"."""
     pred8 = logits.argmax(1)
     is_c = pred8 == CONTEMPT
     by_class = {}
@@ -317,8 +281,8 @@ def save_json(data, path):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
+# labels = classes avaliadas; a previsão é o argmax só sobre essas.
 def evaluate(name, title, df, logits, labels, args):
-    """labels = classes avaliadas; a previsão é o argmax só sobre essas."""
     out = OUT / name
     out.mkdir(parents=True, exist_ok=True)
     y = df["y"].to_numpy()
@@ -460,11 +424,11 @@ def write_table(sets):
     pd.DataFrame(rows).to_csv(OUT / "intra_vs_cross.csv", index=False)
 
 
+# summary.json + intra_vs_cross.csv com TODOS os conjuntos que têm
+# <conjunto>/metrics.json em disco (os corridos agora já lá estão, porque o
+# `evaluate` os grava antes). Os tempos juntam-se aos do summary.json
+# anterior, para não perder os de conjuntos que não voltaram a correr.
 def write_summary(new_timing, args):
-    """summary.json + intra_vs_cross.csv com TODOS os conjuntos que têm
-    <conjunto>/metrics.json em disco (os corridos agora já lá estão, porque o
-    `evaluate` os grava antes). Os tempos juntam-se aos do summary.json
-    anterior, para não perder os de conjuntos que não voltaram a correr."""
     sets = load_all_metrics()
     write_table(sets)
 

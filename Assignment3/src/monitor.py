@@ -1,19 +1,5 @@
-"""
-Module 7 — Runtime Monitoring
-Tracks per-module latency, FPS, CPU and memory usage.
-
-Usage
------
-    mon = RuntimeMonitor()
-    with mon.measure("detection"):
-        detections = detector.detect(frame)
-    with mon.measure("alignment"):
-        crops = aligner.align_all(frame, detections)
-
-    stats = mon.stats()          # dict with means, p95s, fps
-    mon.print_summary()          # human-readable table
-    mon.save(path)               # JSON export for report
-"""
+# Module 7 — Runtime Monitoring
+# Tracks per-module latency, FPS, CPU and memory usage.
 from __future__ import annotations
 
 import json
@@ -26,15 +12,8 @@ import numpy as np
 import psutil
 
 
+# Accumulates per-module timing + system resource usage.
 class RuntimeMonitor:
-    """
-    Accumulates per-module timing + system resource usage.
-
-    Parameters
-    ----------
-    window : int
-        Rolling window size for FPS and latency smoothing.
-    """
 
     def __init__(self, window: int = 60):
         self._window = window
@@ -47,8 +26,8 @@ class RuntimeMonitor:
     # Context manager for per-module timing
 
     @contextmanager
+    # Time a code block and record under module name.
     def measure(self, module: str):
-        """Time a code block and record under module name."""
         t0 = time.perf_counter()
         yield
         ms = (time.perf_counter() - t0) * 1000
@@ -74,8 +53,8 @@ class RuntimeMonitor:
             return 0.0
         return 1.0 / (sum(self._frame_times) / len(self._frame_times))
 
+    # End-to-end frame latency = sum of all module means.
     def latency_ms(self) -> float:
-        """End-to-end frame latency = sum of all module means."""
         return sum(
             np.mean(v) for v in self._modules.values() if v
         )
@@ -121,8 +100,8 @@ class RuntimeMonitor:
                   f"{m['p95_ms']:>6.1f}ms {m['max_ms']:>6.1f}ms")
         print("-----------------------\n")
 
+    # Save stats to JSON (for report).
     def save(self, path: str | Path) -> None:
-        """Save stats to JSON (for report)."""
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(self.stats(), indent=2), encoding="utf-8")
@@ -130,8 +109,8 @@ class RuntimeMonitor:
     # ------------------------------------------------------------------
     # Overlay line for the live window
 
+    # Short lines to draw on the OpenCV frame.
     def overlay_lines(self) -> list[str]:
-        """Short lines to draw on the OpenCV frame."""
         s = self.stats()
         lines = [
             f"FPS: {s['fps']:.1f}  Latency: {s['latency_ms']:.0f}ms",

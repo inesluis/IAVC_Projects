@@ -1,44 +1,4 @@
-"""
-B2 §2.2 — Template de alinhamento do AffectNet (Kaggle "aligned") vs. ArcFace
-=============================================================================
-
-Pergunta: as imagens 112×112 do AffectNet estão no template ArcFace de 5
-pontos (o do `FaceAligner`)? Resultado (D3, opção 2): NÃO — estão alinhadas
-com um template ~1,23× mais apertado. Em vez de realinhar o AffectNet (o que
-metia bordas pretas), os atributos usam o template do AffectNet, obtido a
-partir do recorte ArcFace por uma semelhança FIXA (`src/attr_alignment.py`).
-Este script estima esse template e verifica que é consistente.
-
-Procedimento
-------------
-1. Amostra de `--n-per-class` imagens por classe (seed fixa) de `--split`.
-2. Margem preta de `--pad` × lado (a cara ocupa a imagem quase toda e o SCRFD
-   precisa de contexto).
-3. SCRFD-10GF (`det_10g.onnx`), cara de maior confiança, 5 landmarks, de volta
-   às coordenadas da imagem original.
-4. Template do AffectNet = MEDIANA dos landmarks por ponto (robusta a erros
-   do detetor). Dispersão = distância de cada landmark ao template.
-5. Comparação com o template ArcFace: erro por ponto e semelhança
-   imagem → ArcFace (escala, rotação, translação).
-6. Semelhança fixa ArcFace → AffectNet (a usar em `to_attr_crop`) e
-   verificação de ida e volta: original → recorte ArcFace → `to_attr_crop`
-   deve devolver uma imagem ≈ original (erro de reconstrução em px).
-
-Nota: o recorte ArcFace é feito aqui com `warp_to` (landmarks → template,
-aplicado diretamente). Desde a correção de 26/11, o `FaceAligner` dá
-exatamente o mesmo recorte (e o mesmo que o `norm_crop` do InsightFace).
-
-Saídas (em --out, por omissão results/affectnet_alignment/)
------------------------------------------------------------
-  landmarks.csv   uma linha por imagem (landmarks, erros, transformação)
-  template.json   template do AffectNet + semelhança ArcFace → AffectNet
-  summary.json    números agregados (dispersão, comparação com ArcFace)
-  check.png       original | recorte ArcFace | to_attr_crop(recorte ArcFace)
-
-Utilização
-----------
-    python check_affectnet_alignment.py --n-per-class 50
-"""
+# B2 §2.2 — Template de alinhamento do AffectNet (Kaggle "aligned") vs. ArcFace
 import argparse
 import json
 import random
@@ -69,8 +29,8 @@ def imwrite(p, img):
     cv2.imencode(p.suffix, img)[1].tofile(str(p))
 
 
+# Matriz 3×3 da semelhança que leva src → dst (mínimos quadrados).
 def similarity(src, dst):
-    """Matriz 3×3 da semelhança que leva src → dst (mínimos quadrados)."""
     try:
         t = trans.SimilarityTransform.from_estimate(src, dst)   # skimage>=0.26
     except AttributeError:
@@ -86,8 +46,8 @@ def decompose(M):
             "ty": float(M[1, 2])}
 
 
+# Recorte size×size em que src_pts (na imagem) caem em dst_pts.
 def warp_to(img, src_pts, dst_pts, size=112):
-    """Recorte size×size em que src_pts (na imagem) caem em dst_pts."""
     M = similarity(src_pts, dst_pts)[:2]      # imagem → recorte (direto)
     return cv2.warpAffine(img, M, (size, size), flags=cv2.INTER_LINEAR,
                           borderMode=cv2.BORDER_CONSTANT, borderValue=0)
@@ -120,8 +80,8 @@ def r2(x):
     return round(float(x), 2)
 
 
+# {ponto: valor arredondado} para os 5 pontos.
 def points_dict(values):
-    """{ponto: valor arredondado} para os 5 pontos."""
     d = {}
     for i in range(len(POINTS)):
         v = values[i]
@@ -146,8 +106,8 @@ def parse_args():
     return ap.parse_args()
 
 
+# 1) Landmarks de todas as imagens.
 def detect_landmarks(det, items, args):
-    """1) Landmarks de todas as imagens."""
     rows, kps_all, imgs = [], [], []
     size = (args.det_size, args.det_size)
     for path, c in items:
@@ -186,8 +146,8 @@ def affectnet_region(M_fix):
     return xy, inside
 
 
+# 4) Ida e volta: original → ArcFace → to_attr_crop ≈ original.
 def roundtrip(imgs, M_fix, n_fig):
-    """4) Ida e volta: original → ArcFace → to_attr_crop ≈ original."""
     rec_err = []
     fig = []
     classes_in_fig = []

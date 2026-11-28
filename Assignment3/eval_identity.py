@@ -106,6 +106,8 @@ def _parse() -> argparse.Namespace:
     p.add_argument("--threshold", type=float, nargs="+", default=[0.30, 0.35, 0.40, 0.45, 0.50],
                    help="Threshold(s) to evaluate (default: 0.30 0.35 0.40 0.45 0.50)")
     p.add_argument("--det-size", type=int, default=640)
+    p.add_argument("--max-enrol", type=int, default=None,
+                   help="Max enrolment images per person (default: all)")
     p.add_argument("--cpu", action="store_true")
     p.add_argument("--plot", default=None,
                    help="Save FAR/FRR vs threshold plot (e.g. results/identity_eval.png)")
@@ -154,6 +156,8 @@ def main() -> None:
         if not crops:
             print(f"  {person_dir.name}: no faces detected in enrol/")
             continue
+        if args.max_enrol is not None:
+            crops = crops[:args.max_enrol]
         embs = embedder.embed_all(crops)
         gallery.enrol(person_dir.name, embs)
         print(f"  {person_dir.name}: {len(embs)} enrolment image(s)")

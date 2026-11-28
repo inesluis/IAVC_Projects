@@ -101,22 +101,22 @@ identidade em galeria de dimensão reduzida.
 A ênfase recai na integração de modelos pré-treinados e na avaliação experimental
 do sistema completo, em detrimento do treino de redes profundas de raiz.
 
-O sistema integra cinco módulos sequenciais: deteção de faces (SCRFD ou MediaPipe),
+O sistema integra sete módulos (Tabela~\ref{tab:modulos}): deteção de faces (SCRFD ou MediaPipe),
 alinhamento geométrico por transformação de similaridade, estimação multitarefa de
 idade aparente, género e expressão facial (ResNet-18 treinada em UTKFace e AffectNet),
-e reconhecimento de identidade em galeria local por similaridade coseno sobre
+e reconhecimento de identidade em galeria local por similaridade cosseno sobre
 \emph{embeddings} ArcFace.
 
 A avaliação quantitativa cobre: deteção no WIDER FACE (AP = 0,363 para o SCRFD,
-1 face, 640\,px), estimação de idade (MAE = 4,81\,anos) e género
-(F1 = 92,9\,\%) no UTKFace, expressão facial no AffectNet (macro-F1 = 53,5\,\%) e
+640\,px), estimação de idade (MAE = 4,81\,anos) e género
+(F1 = 92,9\,\%) no UTKFace, expressão facial no AffectNet (macro-F1 = 49,2\,\%) e
 em avaliação \emph{cross-dataset} no BTFER (macro-F1 = 62,6\,\%) e identidade
 com Rank-1 = 92,7\,\% numa galeria de 10 voluntários.
 O sistema corre em CPU (\(\approx\)6 FPS, \(\approx\)154\,ms de latência,
-com atributos e identidade activos).
+com atributos e identidade ativos).
 
 % ============================================================================
-\section{Arquitetura do sistema}
+\section{Arquitetura do Sistema}
 % ============================================================================
 
 O sistema é organizado em módulos independentes que comunicam através de estruturas
@@ -137,9 +137,9 @@ Esta separação permite substituir qualquer módulo sem alterar a \emph{pipelin
 1  & Aquisição de vídeo     & OpenCV \texttt{VideoCapture} & \texttt{Frame} \\
 2  & Deteção de faces       & SCRFD (InsightFace); MediaPipe alt. & \texttt{list[Detection]} \\
 3  & Alinhamento            & Transformação de similaridade (5 pts) & \texttt{list[FaceCrop]} \\
-4a & Estimação idade/género & ResNet-18 multitarefa, UTKFace + AffectNet & idade (valor + intervalo), género, confiança \\
+4a & Estimação idade/género & ResNet-18 multitarefa, UTKFace & idade (valor + intervalo), género, confiança \\
 4b & Reconhecimento expressão & ResNet-18 multitarefa, AffectNet 8 classes & expressão mais provável, probabilidades \\
-5  & Reconhecimento identidade & ArcFace (\texttt{buffalo\_sc}); galeria coseno & identidade ou \emph{Unknown} \\
+5  & Reconhecimento identidade & ArcFace (\texttt{buffalo\_sc}); galeria cosseno & identidade ou \emph{Unknown} \\
 6  & Interface de utilizador & OpenCV overlay & stream anotado \\
 7  & Monitorização \emph{runtime} & \texttt{psutil}; temporizadores & FPS, latência, CPU, RAM \\
 \bottomrule
@@ -147,10 +147,10 @@ Esta separação permite substituir qualquer módulo sem alterar a \emph{pipelin
 \end{table}
 
 % ============================================================================
-\section{Deteção de faces e alinhamento (M2 + M3)}
+\section{Deteção de Faces e Alinhamento}
 % ============================================================================
 
-\subsection{Detetor primário: SCRFD}
+\subsection{Detetor Primário: SCRFD}
 
 O SCRFD (\emph{Sample and Computation Redistribution for Efficient Face
 Detection})~\cite{scrfd} é o detetor primário.
@@ -160,15 +160,15 @@ O SCRFD devolve caixas delimitadoras, pontuações de confiança e 5 pontos de
 referência faciais (olho direito, olho esquerdo, ponta do nariz, canto direito
 e esquerdo da boca), necessários para o alinhamento.
 
-\subsection{Detetor alternativo: MediaPipe}
+\subsection{Detetor Alternativo: MediaPipe}
 
 Como alternativa leve, integrou-se o \emph{Face Detection} do MediaPipe~\cite{mediapipe},
 que não requer transferência de pesos e corre inteiramente em CPU.
 Devolve 6 pontos de referência. Os cantos da boca são aproximados pelo centro
-da boca, reduzindo a qualidade do alinhamento mas mantém o desempenho para
+da boca, reduzindo a qualidade do alinhamento mas mantendo o desempenho para
 visualização.
 
-\subsection{Alinhamento geométrico (M3)}
+\subsection{Alinhamento Geométrico}
 
 Para cada deteção com 5 pontos de referência válidos, estima-se uma transformação
 de similaridade entre os pontos detetados e o \emph{template} canónico ArcFace
@@ -176,33 +176,51 @@ $112\times112$\,px~\cite{arcface}, usando \texttt{skimage.transform.SimilarityTr
 O resultado é um recorte normalizado (\texttt{FaceCrop}) de $112\times112$ ou
 $224\times224$\,px (configurável).
 
-Quando os pontos de referência são indisponíveis (falha do MediaPipe ou deteções
+Quando os pontos de referência estão indisponíveis (falha do MediaPipe ou deteções
 degeneradas), aplica-se um recorte direto a partir da caixa delimitadora
 (\texttt{FaceCrop.aligned = False}).
 Cada recorte inclui ainda a variância do Laplaciano como indicador de desfoque
 (\texttt{laplacian\_var}$<50$ sinalizado como incerto no \emph{overlay}).
 
 % ============================================================================
-\section{Estimação de idade e género (M4a)}
+\section{Estimação de Idade e Género}
+\label{sec:age_gender}
 % ============================================================================
 
-\nota{Secção da Inês. Descrever: backbone escolhido, fine-tuning em UTKFace/IMDB-WIKI,
-protocolo treino/validação/teste, resultados (MAE, RMSE por faixa etária, Precisão/Recall/F1
-para género, matriz de confusão).}
+Treinou-se uma ResNet-18~\cite{resnet} pré-treinada em ImageNet, com um tronco
+partilhado e um bloco \texttt{layer4} próprio para cada uma das três tarefas
+(idade, rótulo de género e expressão, §\,\ref{sec:expres_face}).
+Para a idade aparente, a rede prevê a década (8 classes) e um valor pontual
+$\mu$ com incerteza $\sigma$. Para o rótulo de género, as 2 classes do UTKFace.
+A entrada é o recorte ArcFace $112\times112$\,px do alinhamento geométrico, 
+convertido para o \emph{template} do AffectNet.
+O treino usou o UTKFace~\cite{utkface}, com \emph{split} 70/15/15 estratificado
+e \emph{seed} 42.
+Na validação calibrou-se o intervalo $\mu\pm1{,}621\,\sigma$ (80\,\% de
+cobertura) e os limiares de incerteza usados na interface (§\,\ref{sec:interface}).
+Os resultados estão na §\,\ref{sec:eval_age}.
 
 % ============================================================================
-\section{Reconhecimento de expressão facial (M4b)}
+\section{Reconhecimento de Expressão Facial}
+\label{sec:expres_face}
 % ============================================================================
 
-\nota{Secção da Inês. Descrever: modelo, treino em AffectNet, avaliação intra-dataset
-(partição val), avaliação cross-dataset (BTFER, só classes comuns), métricas:
-acurácia, acurácia balanceada, macro P/R/F1, matriz de confusão.}
+A expressão visível usa a mesma ResNet-18 (§\,\ref{sec:age_gender}), numa segunda
+fase de treino no AffectNet~\cite{affectnet} (partição oficial, 8 classes). 
+Só o \texttt{layer4} da expressão é treinado; o resto
+do modelo fica congelado, pelo que a idade e o género não se alteram.
+Usou-se entropia cruzada ponderada pelo inverso da frequência de cada classe e
+guardou-se a época com maior macro-F1 na validação.
+No BTFER~\cite{btfer} (\emph{cross-dataset}) não há retreino: as classes são
+associadas pelo nome e a previsão restringe-se às 7 comuns.
+Expressões com probabilidade máxima abaixo de 0,50 são marcadas como incertas.
+Os resultados estão na §\,\ref{sec:eval_expression}.
 
 % ============================================================================
-\section{Reconhecimento de identidade (M5)}
+\section{Reconhecimento de Identidade}
 % ============================================================================
 
-\subsection{Extração de \emph{embeddings}: ArcFace}
+\subsection{Extração de \emph{Embeddings}: ArcFace}
 
 O módulo de identidade usa o modelo de reconhecimento facial \texttt{w600k\_mbf}
 incluído no pacote \texttt{buffalo\_sc} do InsightFace~\cite{arcface}.
@@ -210,12 +228,12 @@ Trata-se de um \emph{encoder} baseado em MobileFaceNet treinado com perda ArcFac
 que produz um vetor de 512 dimensões por recorte de $112\times112$\,px.
 O vetor é normalizado para norma unitária (\texttt{Embedding.vector}).
 
-\subsection{Galeria e correspondência por similaridade coseno}
+\subsection{Galeria e Correspondência por Similaridade Coseno}
 
 Cada identidade inscrita é representada por um \emph{template} médio,
 calculado a partir de todas as imagens de enrolamento e renormalizado.
 A identificação consiste no produto interno entre o vetor de consulta e todos
-os \emph{templates} (equivalente à similaridade coseno entre vetores unitários):
+os \emph{templates} (equivalente à similaridade cosseno entre vetores unitários):
 
 \begin{equation}
 \hat{y} = \arg\max_{i} \; \mathbf{t}_i^\top \mathbf{e},
@@ -230,7 +248,7 @@ os \emph{templates} (equivalente à similaridade coseno entre vetores unitários
 onde $\mathbf{e}$ é o \emph{embedding} da face de entrada, $\mathbf{t}_i$ o
 \emph{template} da identidade $i$, e $\tau$ o limiar de rejeição.
 
-\subsection{Galeria de consentimento}
+\subsection{Galeria de Consentimento}
 
 A galeria é de dimensão reduzida ($<20$ identidades), armazenada localmente
 em ficheiros \texttt{.npz} + \texttt{.json} (apenas vetores numéricos, sem
@@ -238,22 +256,25 @@ imagens originais). O mecanismo de eliminação é acessível através da tecla 
 na interface ou eliminando a pasta \texttt{gallery/}.
 
 A galeria de avaliação foi constituída com \textbf{10 voluntários}
-(André, Carlos, Carolina, Diogo, Inês, Inês~S., João, Samuel, Sandra e Sílvia),
+(V1, V2, V3, V4, V5, V6, V7, V8, V9 e V10),
 cada um com 4 a 6 imagens de enrolamento capturadas em condições variadas
 (expressão, pose leve, iluminação).
 As imagens são armazenadas localmente em \texttt{data/identity\_eval/<pessoa>/enrol/}
 e processadas pelo script \texttt{enrol\_from\_folder.py}
 (deteção SCRFD $\rightarrow$ alinhamento $\rightarrow$ ArcFace $\rightarrow$ template médio).
+As imagens de enrolamento \textbf{não são incluídas na submissão} e foram eliminadas
+após a avaliação. A galeria submetida contém apenas os vetores numéricos (\texttt{.npz}).
 
 % ============================================================================
-\section{Interface de utilizador (M6)}
+\section{Interface de Utilizador}
+\label{sec:interface}
 % ============================================================================
 
 A interface é implementada em OpenCV e apresenta, por face detetada:
 \begin{itemize}
   \item caixa delimitadora (verde = alinhada e nítida; amarela = recorte direto
         ou desfocada; azul-avermelhada = \emph{Unknown});
-  \item identidade reconhecida e similaridade coseno, ou \emph{Unknown};
+  \item identidade reconhecida e similaridade cosseno, ou \emph{Unknown};
   \item marcadores de incerteza: \texttt{[blur]} quando
         $\text{laplacian\_var}<50$, \texttt{[bbox]} quando o alinhamento falhou.
 \end{itemize}
@@ -294,7 +315,7 @@ Controlos disponíveis em tempo de execução:
 \end{table}
 
 % ============================================================================
-\section{Monitorização \emph{runtime} (M7)}
+\section{Monitorização \emph{Runtime}}
 % ============================================================================
 
 A classe \texttt{RuntimeMonitor} regista, por módulo, a latência em milissegundos
@@ -308,7 +329,7 @@ No término da aplicação, as estatísticas são exportadas para
 \small
 \setlength{\tabcolsep}{4pt}
 \caption{Desempenho \emph{runtime} --- \emph{pipeline} completa com atributos e identidade
-         (CPU AMD Ryzen 7 8700F, 8 núcleos/16 \emph{threads}, sem GPU, câmara $640\times480$, SCRFD $640\times640$, 2 faces, janela de 60 \emph{frames}).
+         (CPU AMD Ryzen 7 8700F, 8 núcleos/16 \emph{threads}, processador de secretária, câmara $640\times480$, SCRFD $640\times640$, 2 faces, janela de 60 \emph{frames}).
          O total corresponde à soma das médias dos módulos.}
 \label{tab:runtime}
 \begin{tabular}{lrrrr}
@@ -330,16 +351,16 @@ não contabilizados na tabela correspondem à captura e à visualização).
 \textbf{Memória RSS:} 507,3\,MB.
 \textbf{CPU:} 683,6\,\% (valor instantâneo do \texttt{psutil}, somado por núcleo lógico. Equivale a $\approx$6,8 das 16 \emph{threads} disponíveis, $\approx$43\,\% da capacidade total).
 A deteção e os atributos dominam a latência (56 e 54\,ms, respetivamente),
-refletindo inferência ONNX Runtime em CPU sem aceleração GPU.
+refletindo inferência ONNX Runtime em CPU.
 O alinhamento é negligenciável (0,8\,ms).
 A variância elevada nos percentis P95 deve-se sobretudo à contenção entre as
 \emph{threads} das várias sessões ONNX Runtime (SCRFD, ResNet-18 e ArcFace),
-que competem pelos mesmos núcleos e a outros processos do sistema.
+que competem pelos mesmos núcleos e com outros processos do sistema.
 % ============================================================================
-\section{Avaliação experimental}
+\section{Avaliação Experimental}
 % ============================================================================
 
-\subsection{Deteção de faces --- WIDER FACE}
+\subsection{Deteção de Faces - WIDER FACE}
 
 \subsubsection{Protocolo}
 
@@ -380,7 +401,7 @@ Pose atípica            &  1\,637 & 0,254 &  1\,200 & 0,102 & 3\,489 \\
 
 \begin{figure}[H]
 \centering
-\includegraphics[width=0.65\linewidth]{results/pr_curve_comparison_zoom.png}
+\includegraphics[width=0.50\linewidth]{results/pr_curve_comparison_zoom.png}
 \caption{Curvas Precisão/Recall do SCRFD e do MediaPipe no WIDER FACE val
          (todas as faces, IoU$\geq$0,5; zoom: recall $\leq$0,6, precisão $\geq$0,6).}
 \label{fig:pr_wider}
@@ -395,7 +416,143 @@ $\approx$0,13 para o MediaPipe (Figura~\ref{fig:pr_wider}). Este limite resulta 
 
 O MediaPipe é $\approx$1,7$\times$ mais rápido (mediana 6,6 vs.\ 11,0\,ms/img). A média do SCRFD nesta execução (57,3\,ms) está inflacionada por \emph{outliers} (P95 = 179\,ms) devidos a carga externa no sistema, razão pela qual se reporta a mediana. O SCRFD é, por isso, o detetor principal. O MediaPipe é uma alternativa leve válida apenas no cenário de webcam com o utilizador próximo da câmara, em que as faces são grandes (AP 0,695 em h$\geq$96\,px).
 
-\subsection{Reconhecimento de identidade}
+A diferença entre a mediana de 11\,ms no WIDER e a P50 de 54\,ms na \emph{pipeline} completa (Tabela~\ref{tab:runtime}) deve-se ao contexto de execução: na avaliação do WIDER, o SCRFD corre isolado sobre imagens estáticas carregadas do disco. Na \emph{pipeline}, as três sessões ONNX Runtime (SCRFD, ResNet-18 e ArcFace) executam concorrentemente e competem pelos mesmos núcleos, aumentando a latência de cada uma.
+
+\subsection{Estimação de Atributos - Idade e Género}
+\label{sec:eval_age}
+
+% Fonte: results/age_gender_multitask{,_fgnet}/summary.json, comparison_vs_baseline.csv,
+%        gender_report.csv, by_ethnicity.csv
+A avaliação usa o \texttt{test} do UTKFace (3\,556 imagens, corrido uma única vez)
+e, fora do domínio de treino, o FG-NET~\cite{fgnet} (1\,002 imagens, só idade).
+A referência é o modelo \texttt{genderage} do InsightFace~\cite{insightface}.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Idade aparente e rótulo de género: \texttt{genderage} vs.\ multitarefa.
+         Viés = média de (previsto $-$ real). Cobertura: idade real dentro de
+         $\mu\pm1{,}621\,\sigma$ (alvo 80\,\%).}
+\label{tab:age_gender}
+\begin{tabular}{llcc}
+\toprule
+\textbf{Conjunto} & \textbf{Métrica} & \textbf{\texttt{genderage}} & \textbf{Multitarefa} \\
+\midrule
+\multirow{5}{*}{UTKFace}
+ & MAE / RMSE (anos)    & 9,55 / 12,86 & \textbf{4,81} / 6,81 \\
+ & Viés (anos)          & +3,71 & +0,30 \\
+ & Cobertura            & ---   & 80,2\,\% \\
+ & F1 macro (género)    & 0,853 & \textbf{0,929} \\
+ & Erros M$\to$F / F$\to$M & 310 / 212 & 126 / 127 \\
+\midrule
+\multirow{3}{*}{FG-NET}
+ & MAE / RMSE (anos)    & 16,66 / 20,39 & \textbf{7,73} / 10,86 \\
+ & Viés (anos)          & +16,16 & +7,17 \\
+ & Cobertura            & ---   & 51,5\,\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Rótulo de género (definido pelo dataset), UTKFace \texttt{test}, multitarefa.}
+\label{tab:gender}
+\begin{tabular}{lcccc|cc}
+\toprule
+\textbf{Anotado} & \textbf{$n$} & \textbf{P} & \textbf{R} & \textbf{F1}
+  & \textbf{Prev.\ M} & \textbf{Prev.\ F} \\
+\midrule
+Male   & 1\,858 & 0,932 & 0,932 & 0,932 & 1\,732 & 126 \\
+Female & 1\,698 & 0,926 & 0,925 & 0,925 & 127    & 1\,571 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\linewidth]{results/age_mae_by_group.png}
+\caption{MAE da idade aparente por grupo etário, UTKFace \texttt{test}.}
+\label{fig:age_mae_group}
+\end{figure}
+
+O MAE sobe com a idade (1,8 anos em 0--9; 7,5 em 50--59 e 70+) e a cobertura do
+intervalo varia entre 69\,\% (40--49) e 88\,\% (20--29).
+No FG-NET o modelo sobrestima a idade (+7,2 anos) e o intervalo cobre só 51,5\,\%:
+a incerteza calibrada no UTKFace não se transfere para outro domínio.
+No género, o pior grupo étnico é ``Asian'' (bal.\ acc.\ 0,899 vs.\ 0,781 no
+\texttt{genderage}), e a diferença para o melhor grupo desce de 12 para 4\,p.p.
+Com os limiares da interface, 11,8\,\% das faces são marcadas como incertas,
+e nas restantes a accuracy do género sobe para 0,963.
+
+\subsection{Reconhecimento de Expressão Facial}
+\label{sec:eval_expression}
+
+% Fonte: results/expression/summary.json, intra_vs_cross.csv, */confusion.csv
+A avaliação \emph{intra-dataset} usa a partição \texttt{test} oficial do
+AffectNet~\cite{affectnet} (3\,199 imagens, 8 classes) e as mesmas imagens sem
+\emph{contempt} (2\,799, 7 classes). A \emph{cross-dataset} usa o
+BTFER~\cite{btfer} (2\,100 imagens, 7 classes), sem retreino.
+O \texttt{test} foi corrido uma única vez (CPU AMD Ryzen 7 8700F, 2,6\,ms/imagem).
+
+No AffectNet, o F1 macro no \texttt{test} (0,492) fica 4\,p.p. abaixo do da
+validação (0,535), onde se escolheu a época. As confusões principais são
+\emph{fear}$\to$\emph{surprise} (24\,\%) e \emph{contempt}$\to$\emph{happy}/\emph{neutral}
+(19\,\% e 17\,\%).
+No BTFER, o F1 é mais alto do que no AffectNet com as mesmas 7 classes (0,626 vs.\ 0,527),
+sobretudo em \emph{happy} (0,98). A confusão principal é \emph{sad}$\to$\emph{neutral} (27\,\%).
+Com as 8 classes, 22\,\% das faces \emph{neutral} do BTFER seriam classificadas como
+\emph{contempt}, como nos testes de sistema (§\,\ref{sec:systests}).
+O limiar de 0,50 aumenta a accuracy das faces mostradas para 0,572 no AffectNet
+e 0,682 no BTFER.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Expressão visível. Conjuntos equilibrados, logo accuracy, accuracy
+         balanceada e \emph{recall} macro coincidem. Cobertura: faces com
+         probabilidade máxima $\geq 0{,}50$ (as restantes são marcadas como incertas).}
+\label{tab:expression}
+\begin{tabular}{lccc}
+\toprule
+ & \textbf{AffectNet (8 cl.)} & \textbf{AffectNet (7 cl.)} & \textbf{BTFER (7 cl.)} \\
+\midrule
+Acc.\ = bal.\ acc.\ = \emph{recall} & 0,494 & 0,532 & 0,633 \\
+Precisão macro         & 0,501 & 0,537 & 0,641 \\
+\textbf{F1 macro}      & \textbf{0,492} & \textbf{0,527} & \textbf{0,626} \\
+Cobertura (0,50)       & 69\,\% & 74\,\% & 84\,\% \\
+\midrule
+\multicolumn{4}{l}{\emph{Recall por classe}} \\
+anger    & 0,40 & 0,41 & 0,67 \\
+disgust  & 0,44 & 0,45 & 0,52 \\
+fear     & 0,46 & 0,46 & 0,46 \\
+happy    & 0,75 & 0,86 & 0,98 \\
+sad      & 0,46 & 0,47 & 0,54 \\
+surprise & 0,56 & 0,56 & 0,62 \\
+neutral  & 0,44 & 0,52 & 0,64 \\
+contempt & 0,44 & ---  & ---  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{\linewidth}
+  \centering
+  \includegraphics[width=0.8\linewidth]{results/affectnet_confusion.png}
+  \caption{AffectNet \texttt{test} (8 classes).}
+\end{subfigure}
+
+\begin{subfigure}{\linewidth}
+  \centering
+  \includegraphics[width=0.8\linewidth]{results/btfer_confusion.png}
+  \caption{BTFER (7 classes).}
+\end{subfigure}
+\caption{Matrizes de confusão da expressão visível.}
+\label{fig:expression_confusion}
+\end{figure}
+
+\subsection{Reconhecimento de Identidade}
 
 \subsubsection{Protocolo}
 
@@ -430,15 +587,39 @@ Para cada imagem, o sistema extrai o \emph{embedding} ArcFace e compara-o com to
 \subsubsection{Análise}
 
 Para $\tau\in[0{,}25;\,0{,}55]$ o desempenho é estável: Rank-1 = 92,7\,\%
-(38 de 41), FRR = 7,3\,\% e nenhum impostor aceite. Fora deste intervalo surgem os dois tipos de erro: com $\tau=0{,}20$, 4 dos 17 impostores são aceites (FAR = 23,5\,\%) e um voluntário é confundido com outro. Com $\tau=0{,}60$, a FRR sobe para 9,8\,\%. O limiar por omissão $\tau=0{,}40$ situa-se no centro do patamar estável, com margem para ambos os lados. O valor $\tau=0{,}40$ foi fixado à partida (sem partição de validação, dado o reduzido número de imagens). A avaliação em vários limiares serve para análise de sensibilidade. Com apenas 17 imagens de 2 impostores, FAR = 0 corresponde a um limite superior de $\approx$17,6\,\% com 95\,\% de confiança (regra dos três, $3/17$); uma estimativa mais precisa exigiria mais impostores. A rejeição de \emph{Unknown} em tempo real foi também verificada qualitativamente (§\,9.3).
+(38 de 41), FRR = 7,3\,\% e nenhum impostor aceite. Fora deste intervalo surgem os dois tipos de erro: com $\tau=0{,}20$, 4 dos 17 impostores são aceites (FAR = 23,5\,\%) e um voluntário é confundido com outro. Com $\tau=0{,}60$, a FRR sobe para 9,8\,\%. O limiar por omissão $\tau=0{,}40$ situa-se no centro do patamar estável, com margem para ambos os lados. O valor $\tau=0{,}40$ foi fixado à partida (sem partição de validação, dado o reduzido número de imagens). A avaliação em vários limiares serve para análise de sensibilidade. Com apenas 17 imagens de 2 impostores, FAR = 0 corresponde a um limite superior de $\approx$17,6\,\% com 95\,\% de confiança (regra dos três, $3/17$); uma estimativa mais precisa exigiria mais impostores. A rejeição de \emph{Unknown} em tempo real foi também verificada qualitativamente (§\,\ref{sec:systests}).
 
-\subsection{Testes de sistema (§6.2)}
+\textbf{Efeito do número de imagens de enrolamento.}
+O \emph{template} de cada identidade é calculado como a média normalizada dos \emph{embeddings} ArcFace das imagens de enrolamento.
+Para quantificar o efeito do número de imagens, repetiu-se a avaliação com $\tau=0{,}40$ limitando o enrolamento a 1, 2, 3 e 4 imagens por pessoa (primeiras $N$ imagens de cada pasta \texttt{enrol/}).
+
+\begin{table}[H]
+\centering
+\small
+\caption{Rank-1, FRR e FAR ($\tau=0{,}40$) em função do número de imagens de enrolamento por pessoa. Conjunto de teste fixo: 41 imagens de inscritos + 17 de impostores.}
+\label{tab:enrol_size}
+\begin{tabular}{crrr}
+\toprule
+\textbf{Imagens enrol.} & \textbf{Rank-1} & \textbf{FRR} & \textbf{FAR} \\
+\midrule
+1 & 0,878 & 0,122 & 0,000 \\
+2 & 0,951 & 0,049 & 0,000 \\
+3 & 0,927 & 0,073 & 0,000 \\
+4 & 0,927 & 0,073 & 0,000 \\
+4--6 (protocolo) & 0,927 & 0,073 & 0,000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Com 1 imagem de enrolamento o Rank-1 desce para 87,8\,\% (5 falhas em 41). Com 2 sobe para 95,1\,\% e estabiliza em 92,7\,\% a partir de 3 imagens. A FAR mantém-se 0 em todos os casos. Conclui-se que 3--4 imagens por pessoa são suficientes.
+
+\subsection{Testes de Sistema}
 \label{sec:systests}
 
 Os testes foram realizados em tempo real com a \emph{pipeline} completa
 (SCRFD, atributos e identidade, $\tau=0{,}40$) e gravados no vídeo de demonstração.
 
-\textbf{(1) Pessoa única, poses, distâncias e oclusão.}
+\textbf{(1) Pessoa única, poses, distâncias e obstrução.}
 A Carolina foi reconhecida a diferentes distâncias e em perfil (similaridade
 0,57--0,78). Com meia face tapada a identidade manteve-se (0,42--0,56). Com obstrução maior, a similaridade desceu abaixo de $\tau$ e a resposta passou a \emph{Unknown} (0,34--0,38). As expressões \emph{happy} (99\,\%) e \emph{surprise} (87\,\%) foram bem identificadas, mas a expressão prevista variou muito com a rotação da cabeça e a face neutra foi frequentemente classificada como \emph{contempt} (62--77\,\%).
 
@@ -451,21 +632,13 @@ O FPS desce de $\approx$6 (1 face) para $\approx$4--5 (2 faces) e $\approx$3,5
 \textbf{(3) Pessoa não inscrita.}
 Foram mostradas no ecrã de um telemóvel duas faces: uma pessoa não inscrita,
 rejeitada como \emph{Unknown} em todos os \emph{frames} (0,09--0,12), e a Inês, reconhecida corretamente (0,70--0,83) após estabilizar a
-imagem. Nota que o sistema não distingue uma face real de uma fotografia.
+imagem. Note-se que o sistema não distingue uma face real de uma fotografia.
 
 \textbf{(4) Variações de iluminação.}
 Em baixa luminosidade a identidade manteve-se (0,66), com o recorte sinalizado como desfocado (\texttt{[blur]}) e os atributos marcados como incertos (\texttt{?}). Com iluminação forte a identificação manteve-se estável (0,64--0,65). As estimativas de idade variaram entre \emph{frames} (19--41 anos para a mesma pessoa), sobretudo com mudanças de expressão e iluminação.
 
-\subsection{Estimação de atributos --- idade e género}
-
-\nota{Secção da Inês.}
-
-\subsection{Reconhecimento de expressão facial}
-
-\nota{Secção da Inês.}
-
 % ============================================================================
-\section{Considerações éticas e de privacidade}
+\section{Considerações Éticas e de Privacidade}
 % ============================================================================
 
 O sistema processa dados biométricos e deve ser restrito a uma demonstração
@@ -477,24 +650,71 @@ educacional controlada com consentimento:
   \item \textbf{Galeria de consentimento.} As identidades inscritas são
         voluntárias que consentiram explicitamente. Mecanismo de eliminação
         disponível (tecla \textbf{R} ou eliminação da pasta \texttt{gallery/}).
+        Os procedimentos de captura foram explicados a cada participante e as
+        imagens de enrolamento foram eliminadas após extração dos \emph{embeddings}.
   \item \textbf{Expressões $\neq$ emoções.} Os rótulos de expressão descrevem
         configuração facial visível, não estado emocional interno.
   \item \textbf{Género definido pelo \emph{dataset}.} A classificação de género
-        reflete as categorias de anotação do conjunto de treino, não a identidade
-        de género da pessoa. 
+        reflete as categorias binárias de anotação do UTKFace, não a identidade
+        de género da pessoa.
+  \item \textbf{Atributos sensíveis.} A inferência de idade, género e expressão
+        a partir de imagem facial é uma estimativa. Erros sistemáticos por grupo
+        étnico existem (§\,\ref{sec:eval_age}) e os resultados não devem ser usados
+        para tomadas de decisão automatizadas sobre pessoas.
+  \item \textbf{\emph{Embeddings} como dados biométricos.} Os vetores ArcFace
+        são dados biométricos sensíveis. A galeria é armazenada localmente e não
+        é transmitida ou partilhada.
+  \item \textbf{Limitações das anotações.} O UTKFace tem rótulos de género binários
+        e idades estimadas com ruído. O AffectNet usa categorias discretas que podem
+        não corresponder à expressão percebida por diferentes culturas.
 \end{itemize}
+
+Os pesos dos modelos utilizados (\texttt{buffalo\_sc}/\texttt{w600k\_mbf} e \texttt{genderage}
+do InsightFace) estão disponíveis para uso académico.
 
 % ============================================================================
 \section{Conclusões}
 % ============================================================================
 
-O sistema desenvolvido demonstra a viabilidade de uma \emph{pipeline} de análise facial em tempo real inteiramente local, integrando cinco módulos sobre modelos pré-treinados, sem treino de redes de raiz.
+O sistema desenvolvido demonstra a viabilidade de uma \emph{pipeline} de análise 
+facial em tempo real inteiramente local, integrando sete módulos sobre modelos
+pré-treinados, sem treino de redes de raiz.
+Os principais resultados são: deteção SCRFD com AP~=~0,363 no WIDER FACE completo 
+e 0,893 em faces grandes (superior ao MediaPipe em todos os subconjuntos). 
+Estimação de idade com MAE~=~4,81\,anos e género com F1~=~92,9\,\% no UTKFace. 
+Expressão facial com macro-F1~=~49,2\,\% (AffectNet) e 62,6\,\% em avaliação 
+\emph{cross-dataset} no BTFER. Por fim identidade com Rank-1~=~92,7\,\% numa galeria 
+de 10 voluntários, sem impostores aceites (0/17) para $\tau\in[0{,}25;\,0{,}55]$.
+Constataram-se limitações reconhecidas tais como recall reduzido em faces pequenas 
+($<$32\,px, 67\,\% do WIDER FACE). FAR foi estimada com apenas 2 impostores e 
+limiar $\tau$ escolhido sem partição de validação separada, embora situado num 
+patamar estável.
 
-Os principais resultados são: deteção SCRFD com AP~=~0,363 no WIDER FACE completo e 0,893 em faces grandes (superior ao MediaPipe em todos os subconjuntos). Estimação de idade com MAE~=~4,81\,anos e género com F1~=~92,9\,\% no UTKFace. Expressão facial com macro-F1~=~53,5\,\% (AffectNet) e 62,6\,\% em avaliação \emph{cross-dataset} no BTFER. Por fim identidade com Rank-1~=~92,7\,\% numa galeria de 10 voluntários, sem impostores aceites (0/17) para $\tau\in[0{,}25;\,0{,}55]$.
+% Fonte: results/age_gender_multitask{,_fgnet}/summary.json, results/age_gender{,_fgnet}/ (baseline);
+% contempt: results/expression/summary.json -> btfer.contempt_diagnostic; idade entre frames: §9.3
+Nos atributos, um único modelo multi-tarefa sobre uma ResNet-18 pré-treinada
+substitui o modelo \texttt{genderage}, reduzindo para cerca de metade o erro da
+idade aparente no UTKFace e no FG-NET, e as saídas com baixa confiança são
+marcadas como incertas na interface. Persistem como limitações a cobertura do
+intervalo de idade fora do UTKFace (51,5\,\% no FG-NET, contra 80,2\,\% no
+UTKFace), a classificação de faces neutras como \emph{contempt} (no BTFER com
+8 classes e nos testes de sistema) e a variação da idade estimada entre
+\emph{frames} consecutivos.
+O sistema também não distingue uma face real de uma fotografia. A suavização
+temporal das previsões e a deteção de vivacidade são extensões naturais do
+trabalho.
 
-Constatou-se limitações reconhecidas tais como recall reduzido em faces pequenas ($<$32\,px, 67\,\% do WIDER FACE). FAR foi estimada com apenas 2 impostores e limiar $\tau$ escolhido sem partição de validação separada, embora situado num patamar estável.
+% ============================================================================
+%  NOTA DE UTILIZAÇÃO DE IA
+% ============================================================================
 
-\nota{Completar com contribuições individuais (Inês: M4 treino e avaliação expression/age-gender) e qualquer observação adicional dos testes de sistema.}
+\section*{Nota sobre utilização de ferramentas de IA}
+
+Na elaboração deste trabalho foi utilizado o Claude (Anthropic) como
+apoio à escrita e revisão do relatório (tradução de comentários, reformulação de
+frases e verificação gramatical) e como auxílio na implementação e depuração do
+código Python. Todo o conteúdo técnico, decisões de design, implementação e
+resultados experimentais são da responsabilidade dos autores.
 
 % ============================================================================
 %  REFERÊNCIAS
@@ -543,6 +763,16 @@ IEEE Trans.\ on Affective Computing, 2019.
 \bibitem{btfer}
 BTFER Dataset.
 \url{https://www.kaggle.com/datasets/gipinze/btfer7}
+
+\bibitem{resnet}
+K.~He et al.,
+\textit{Deep Residual Learning for Image Recognition},
+CVPR, 2016.
+
+\bibitem{fgnet}
+A.~Lanitis, C.~J.~Taylor, T.~F.~Cootes.
+\textit{Toward Automatic Simulation of Aging Effects on Face Images}.
+IEEE TPAMI, 24(4):442--455, 2002.
 
 \end{thebibliography}
 

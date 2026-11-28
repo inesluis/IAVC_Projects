@@ -1,35 +1,35 @@
 {
-  "fps": 6.0,
-  "latency_ms": 153.9,
-  "cpu_percent": 683.6,
-  "memory_mb": 507.3,
+  "fps": 6.1,
+  "latency_ms": 145.8,
+  "cpu_percent": 995.2,
+  "memory_mb": 504.5,
   "modules": {
     "detection": {
-      "mean_ms": 56.1,
-      "p50_ms": 54.4,
-      "p95_ms": 110.4,
-      "max_ms": 251.7,
+      "mean_ms": 71.0,
+      "p50_ms": 61.0,
+      "p95_ms": 144.6,
+      "max_ms": 465.9,
       "n_frames": 60
     },
     "alignment": {
-      "mean_ms": 0.8,
-      "p50_ms": 0.7,
-      "p95_ms": 1.2,
-      "max_ms": 1.6,
+      "mean_ms": 1.4,
+      "p50_ms": 0.6,
+      "p95_ms": 1.0,
+      "max_ms": 33.3,
       "n_frames": 60
     },
     "attributes": {
-      "mean_ms": 53.6,
-      "p50_ms": 46.5,
-      "p95_ms": 155.7,
-      "max_ms": 167.7,
+      "mean_ms": 39.2,
+      "p50_ms": 26.0,
+      "p95_ms": 124.8,
+      "max_ms": 268.8,
       "n_frames": 60
     },
     "identity": {
-      "mean_ms": 43.4,
-      "p50_ms": 36.4,
-      "p95_ms": 117.1,
-      "max_ms": 277.0,
+      "mean_ms": 34.2,
+      "p50_ms": 16.0,
+      "p95_ms": 98.1,
+      "max_ms": 185.4,
       "n_frames": 60
     }
   }

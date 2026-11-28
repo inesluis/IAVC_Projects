@@ -2,11 +2,9 @@
 # Warps each detected face to a canonical frontal-face template using the
 # 5-point facial landmarks produced by Module 2.
 from __future__ import annotations
-
 import cv2
 import numpy as np
 from skimage import transform as trans  # skimage already in requirements
-
 from .data_types import Detection, FaceCrop, Frame
 
 # ---------------------------------------------------------------------------
@@ -21,7 +19,6 @@ _ARCFACE_DST_112 = np.array([
     [41.5493, 92.3655],
     [70.7299, 92.2041],
 ], dtype=np.float32)
-
 
 # Align detected faces to a canonical frontal template.
 class FaceAligner:

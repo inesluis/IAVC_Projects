@@ -48,25 +48,22 @@ LOGVAR_MIN, LOGVAR_MAX = -10.0, 5.0              # limite de log σ² (escala /1
 UTK_RE = re.compile(r"^(\d+)_([01])_([0-4])_\d+\.jpg\.chip\.jpg$")
 IMG_EXT = [".jpg", ".jpeg", ".png"]
 
-
 # ---------------------------------------------------------------------------
-# Utilitários
+# Utilities
 # ---------------------------------------------------------------------------
 
-# Lê BGR uint8 de um caminho com caracteres não-ASCII ("2º Ano").
+# Read BGR uint8 from a path with non-ASCII characters ("2º Ano").
 def read_image(path):
     data = np.fromfile(str(path), np.uint8)
     if data.size == 0:
         return None
     return cv2.imdecode(data, cv2.IMREAD_COLOR)
 
-
 def set_seed(seed):
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
-
 
 def cpu_name():
     try:
@@ -76,7 +73,6 @@ def cpu_name():
         return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
     except Exception:
         return platform.processor() or "desconhecido"
-
 
 def env_info(dev):
     gpu = None
@@ -94,8 +90,7 @@ def env_info(dev):
         "cpu_threads": os.cpu_count(),
     }
 
-
-# Junta `updates` (chaves de topo) ao config.json existente.
+# Merge `updates` (top-level keys) into the existing config.json.
 def update_config(out_dir, updates):
     path = out_dir / "config.json"
     cfg = {}
@@ -105,7 +100,6 @@ def update_config(out_dir, updates):
     path.write_text(json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8")
     return cfg
 
-
 def read_crop(p):
     img = read_image(p)
     if img is None:
@@ -114,26 +108,22 @@ def read_crop(p):
         img = cv2.resize(img, (IMG_SIZE, IMG_SIZE), interpolation=cv2.INTER_AREA)
     return img
 
-
-# Lê as imagens para um array uint8 (N, 112, 112, 3) BGR (cache em RAM).
+# Load images into a uint8 array (N, 112, 112, 3) BGR (cached in RAM).
 def load_images(paths, desc):
     out = np.empty((len(paths), IMG_SIZE, IMG_SIZE, 3), np.uint8)
     for i in tqdm(range(len(paths)), desc=desc, leave=False):
         out[i] = read_crop(paths[i])
     return out
 
-
-# Caminhos dos recortes do UTKFace (coluna dst do manifest).
+# Paths to UTKFace crops (dst column of manifest).
 def crop_paths(df):
     paths = []
     for p in df["dst"]:
         paths.append(CROPS / p)
     return paths
 
-
 def to_gpu(images, dev):
     return torch.from_numpy(images).to(dev)
-
 
 # ---------------------------------------------------------------------------
 # Dados
@@ -170,7 +160,6 @@ def load_utkface_split(min_det_score=0.5):
     stats["min_det_score_train"] = min_det_score
     return train, val, stats
 
-
 def load_affectnet(split):
     rows = []
     for c in range(len(EXPR_NAMES)):
@@ -179,31 +168,28 @@ def load_affectnet(split):
                 rows.append({"path": p, "label": c})
     return pd.DataFrame(rows)
 
-
 def subsample(df, n, seed):
     if n is None or n >= len(df):
         return df
     return df.sample(n=n, random_state=seed).reset_index(drop=True)
 
-
 # ---------------------------------------------------------------------------
-# Aumentos de dados (no batch, em tensores; só no treino)
+# Data augmentation (on-batch, in tensors; training only)
 # ---------------------------------------------------------------------------
 
-# Fator aleatório 0,8–1,2 por imagem, com forma (N, 1, 1, 1).
+# Random factor 0.8–1.2 per image, shape (N, 1, 1, 1).
 def random_factor(n, dev):
     return torch.empty(n, 1, 1, 1, device=dev).uniform_(0.8, 1.2)
-
 
 def flip_and_scale(x):
     n, _, h, w = x.shape
     dev = x.device
 
-    # Flip horizontal (p = 0,5).
+    # Horizontal flip (p = 0.5).
     flip = torch.rand(n, device=dev) < 0.5
     x = torch.where(flip[:, None, None, None], x.flip(3), x)
 
-    # Escala 0,9–1,1 e translação ±4 px (zoom-out deixa bordas pretas).
+    # Scale 0.9–1.1 and translation ±4 px (zoom-out leaves black borders).
     s = torch.empty(n, device=dev).uniform_(0.9, 1.1)
     t = torch.empty(n, 2, device=dev).uniform_(-4, 4) * 2.0 / w
     theta = torch.zeros(n, 2, 3, device=dev)
@@ -215,30 +201,28 @@ def flip_and_scale(x):
                       align_corners=False)
     return x
 
-
 def color_jitter(x):
-    # Brilho, contraste e saturação (±0,2).
+    # Brightness, contrast and saturation (±0.2).
     n = x.shape[0]
     dev = x.device
-    x = x * random_factor(n, dev)                                        # brilho
+    x = x * random_factor(n, dev)                                        # brightness
     gray = 0.114 * x[:, 0:1] + 0.587 * x[:, 1:2] + 0.299 * x[:, 2:3]   # BGR
     m = gray.mean(dim=(2, 3), keepdim=True)
     c = random_factor(n, dev)
-    x = (x - m) * c + m                                                  # contraste
+    x = (x - m) * c + m                                                  # contrast
     gray = (gray - m) * c + m
-    x = gray + (x - gray) * random_factor(n, dev)                        # saturação
+    x = gray + (x - gray) * random_factor(n, dev)                        # saturation
     return x.clamp(0, 255)
 
-
 def black_borders(x, border_p, border_max):
-    # Bordas pretas aleatórias: com p = border_p, 1–3 lados ao acaso,
-    # faixa de 0–border_max px em cada lado escolhido.
+    # Random black borders: with p = border_p, 1–3 sides chosen at random,
+    # strip of 0–border_max px on each selected side.
     n, _, h, w = x.shape
     dev = x.device
     apply = torch.rand(n, device=dev) < border_p
-    k = torch.randint(1, 4, (n,), device=dev)              # nº de lados (1–3)
-    order = torch.rand(n, 4, device=dev).argsort(1)        # ordem aleatória dos 4 lados
-    rank = order.argsort(1)                                # posição de cada lado nessa ordem
+    k = torch.randint(1, 4, (n,), device=dev)              # number of sides (1–3)
+    order = torch.rand(n, 4, device=dev).argsort(1)        # random order of the 4 sides
+    rank = order.argsort(1)                                # position of each side in that order
     sides = (rank < k[:, None]) & apply[:, None]           # topo, baixo, esq., dir.
     widths = torch.randint(0, border_max + 1, (n, 4), device=dev) * sides
 
@@ -249,20 +233,18 @@ def black_borders(x, border_p, border_max):
     mask = mask_r[:, :, None] | mask_c[:, None, :]                   # (N, H, W)
     return x.masked_fill(mask[:, None], 0.0)
 
-
-# x: float (N, 3, H, W) BGR 0–255. Flip, escala/translação, cor, bordas pretas.
+# x: float (N, 3, H, W) BGR 0–255. Flip, scale/translation, colour, black borders.
 def augment(x, border_p, border_max):
     x = flip_and_scale(x)
     x = color_jitter(x)
     x = black_borders(x, border_p, border_max)
     return x
 
-
 # ---------------------------------------------------------------------------
 # Modelo
 # ---------------------------------------------------------------------------
 
-# ResNet-18: stem + layer1–3 partilhados; 3 cópias do layer4 + GAP + FC.
+# ResNet-18: stem + layer1–3 shared; 3 copies of layer4 + GAP + FC.
 class MultiTaskNet(nn.Module):
 
     def __init__(self, pretrained=True):
@@ -303,9 +285,9 @@ class MultiTaskNet(nn.Module):
         f = self.trunk(x)
         return self.head("age", f), self.head("gender", f), self.head("expr", f)
 
-    # Fase 1: treinam partilhado + idade + género (expressão congelada).
-    # Fase 2: só a expressão treina; o resto fica congelado e em .eval().
-    # Chamar no início de cada época (model.train() repõe tudo em treino).
+    # Phase 1: shared + age + gender train (expression frozen).
+    # Phase 2: only expression trains; the rest is frozen and in .eval().
+    # Call at the start of each epoch (model.train() resets everything to train).
     def set_phase(self, phase):
         self.train()
         if phase == 1:
@@ -320,18 +302,17 @@ class MultiTaskNet(nn.Module):
             for p in m.parameters():
                 p.requires_grad_(False)
 
-    # Começa μ na média e log σ² na variância das idades de treino.
+    # Initialise μ bias to the mean and log σ² bias to the variance of training ages.
     def init_age_bias(self, ages01):
         with torch.no_grad():
             self.age_fc.bias[N_DECADES] = float(ages01.mean())
             self.age_fc.bias[N_DECADES + 1] = float(np.log(ages01.var()))
 
-
 # ---------------------------------------------------------------------------
-# Perdas e previsões
+# Losses and predictions
 # ---------------------------------------------------------------------------
 
-# Saída da idade → (logits de década, μ (/100), log σ² limitado).
+# Age output → (decade logits, μ (/100), clamped log σ²).
 def age_losses(out, decade, age01):
     out = out.float()
     logits = out[:, :N_DECADES]
@@ -341,9 +322,8 @@ def age_losses(out, decade, age01):
     nll = F.gaussian_nll_loss(mu, age01, logvar.exp(), full=False, eps=1e-6)
     return ce, nll
 
-
 @torch.inference_mode()
-# Saídas em float32 (sem autocast) para os índices todos de X (uint8 NHWC).
+# float32 outputs (no autocast) for all indices of X (uint8 NHWC).
 def predict(model, X, tasks, batch=512):
     model.eval()
     outs = {}
@@ -359,14 +339,12 @@ def predict(model, X, tasks, batch=512):
         result[t] = torch.cat(outs[t]).numpy()
     return result
 
-
-# → (idade prevista em anos, σ em anos).
+# → (predicted age in years, σ in years).
 def age_from_output(out):
     mu = np.clip(out[:, N_DECADES] * AGE_SCALE, AGE_MIN, AGE_MAX)
     logvar = np.clip(out[:, N_DECADES + 1], LOGVAR_MIN, LOGVAR_MAX)
     sigma = np.exp(0.5 * logvar) * AGE_SCALE
     return mu, sigma
-
 
 def phase1_metrics(out, df):
     age_pred, sigma = age_from_output(out["age"])
@@ -382,9 +360,8 @@ def phase1_metrics(out, df):
         "gender_acc": float(accuracy_score(df["gender"], g_pred)),
         "decade_acc": float(accuracy_score(df["decade"], d_pred)),
         "sigma_mean": float(sigma.mean()),
-        "score": mae / 10.0 + (1.0 - f1),            # menor é melhor
+        "score": mae / 10.0 + (1.0 - f1),            # lower is better
     }
-
 
 def phase2_metrics(out, df):
     pred = out["expr"].argmax(1)
@@ -395,12 +372,11 @@ def phase2_metrics(out, df):
         "macro_f1": float(f1_score(y, pred, average="macro")),
     }
 
-
 # ---------------------------------------------------------------------------
-# Treino
+# Training
 # ---------------------------------------------------------------------------
 
-# AdamW + aquecimento linear (10 % dos passos, máx. 500) + cosseno até 1 %.
+# AdamW + linear warmup (10 % of steps, max 500) + cosine decay to 1 %.
 def make_optim(params, lr, wd, total_steps):
     opt = torch.optim.AdamW(params, lr=lr, weight_decay=wd)
     warm = max(1, min(total_steps // 10, 500))
@@ -414,8 +390,7 @@ def make_optim(params, lr, wd, total_steps):
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_factor)
     return opt, sched
 
-
-# Lista de batches de índices, por ordem aleatória (drop_last, por causa da BatchNorm).
+# List of index batches in random order (drop_last, because of BatchNorm).
 def batch_indices(n, batch, gen, max_batches):
     perm = torch.randperm(n, generator=gen)
     nb = n // batch                                   # drop_last (BatchNorm)
@@ -426,25 +401,21 @@ def batch_indices(n, batch, gen, max_batches):
         batches.append(perm[b * batch:(b + 1) * batch])
     return batches
 
-
 def autocast_ctx(dev):
     if dev.type == "cuda" and torch.cuda.is_bf16_supported():
         return torch.autocast("cuda", dtype=torch.bfloat16)
     return torch.autocast("cpu", enabled=False)
 
-
 def save_ckpt(path, model, meta):
-    # via bytes: o caminho tem "º"
+    # via bytes: path contains "º"
     buf = io.BytesIO()
     torch.save({"state_dict": model.state_dict(), "meta": meta}, buf)
     path.write_bytes(buf.getvalue())
-
 
 def load_ckpt(path, model, dev):
     ck = torch.load(io.BytesIO(path.read_bytes()), map_location=dev, weights_only=False)
     model.load_state_dict(ck["state_dict"])
     return ck["meta"]
-
 
 def trainable_params(model):
     params = []
@@ -453,19 +424,16 @@ def trainable_params(model):
             params.append(p)
     return params
 
-
 def steps_per_epoch(n, args):
     steps = n // args.batch
     if args.smoke:
         steps = min(steps, args.smoke_batches)
     return steps
 
-
 def max_batches(args):
     if args.smoke:
         return args.smoke_batches
     return None
-
 
 def optimizer_step(loss, opt, sched, params):
     opt.zero_grad(set_to_none=True)
@@ -474,26 +442,22 @@ def optimizer_step(loss, opt, sched, params):
     opt.step()
     sched.step()
 
-
 def free_gpu(dev):
     if dev.type == "cuda":
         torch.cuda.empty_cache()
 
-
 def add_val_metrics(row, val):
     for k in val:
         row["val_" + k] = val[k]
-
 
 def star(improved):
     if improved:
         return "  *"
     return ""
 
+# --- Phase 1 -----------------------------------------------------------------
 
-# --- Fase 1 ------------------------------------------------------------------
-
-# Uma época da fase 1. Devolve as perdas médias [total, CE década, NLL, CE género].
+# One phase-1 epoch. Returns mean losses [total, CE decade, NLL, CE gender].
 def epoch_phase1(model, Xtr, y_dec, y_age, y_gen, opt, sched, params, gen, args, dev):
     model.set_phase(1)
     sums = torch.zeros(4, device=dev)
@@ -515,7 +479,6 @@ def epoch_phase1(model, Xtr, y_dec, y_age, y_gen, opt, sched, params, gen, args,
             print(f"  batch {nb:3d}  loss {loss.item():.4f}  ce_dec {ce_dec.item():.4f}"
                   f"  nll {nll.item():.4f}  ce_gen {ce_gen.item():.4f}")
     return (sums / max(nb, 1)).tolist()
-
 
 def train_phase1(model, dev, args, out_dir, models_dir):
     print("\n=== Fase 1: UTKFace (idade + género) ===")
@@ -571,7 +534,7 @@ def train_phase1(model, dev, args, out_dir, models_dir):
     pd.DataFrame(history).to_csv(out_dir / "history_phase1.csv", index=False)
     plot_phase1(history, out_dir / "curves_phase1.png")
 
-    # Calibração do intervalo da idade com o melhor modelo da fase 1.
+    # Age interval calibration with the best phase-1 model.
     load_ckpt(models_dir / "phase1_best.pt", model, dev)
     out = predict(model, Xva, ["age", "gender"])
     calib = calibrate_k(out["age"], val_df, args.coverage)
@@ -592,7 +555,6 @@ def train_phase1(model, dev, args, out_dir, models_dir):
     del Xtr, Xva
     free_gpu(dev)
     return best
-
 
 # k = percentil `coverage` de |idade − μ|/σ em UTKFace val.
 def calibrate_k(age_out, df, coverage):
@@ -617,10 +579,9 @@ def calibrate_k(age_out, df, coverage):
             "by_age_group_val": by_group,
             "interval": "μ ± k·σ (anos), calibrado em UTKFace val"}
 
+# --- Phase 2 -----------------------------------------------------------------
 
-# --- Fase 2 ------------------------------------------------------------------
-
-# Uma época da fase 2. Devolve a perda média.
+# One phase-2 epoch. Returns the mean loss.
 def epoch_phase2(model, Xtr, y, class_w, opt, sched, params, gen, args, dev):
     model.set_phase(2)
     loss_sum = torch.zeros((), device=dev)
@@ -640,7 +601,6 @@ def epoch_phase2(model, Xtr, y, class_w, opt, sched, params, gen, args, dev):
             print(f"  batch {nb:3d}  loss {loss.item():.4f}")
     return (loss_sum / max(nb, 1)).item()
 
-
 def per_class_dict(values, as_int):
     d = {}
     for i in range(len(EXPR_NAMES)):
@@ -649,7 +609,6 @@ def per_class_dict(values, as_int):
         else:
             d[EXPR_NAMES[i]] = float(values[i])
     return d
-
 
 def train_phase2(model, dev, args, out_dir, models_dir):
     print("\n=== Fase 2: AffectNet (expressão) ===")
@@ -667,7 +626,7 @@ def train_phase2(model, dev, args, out_dir, models_dir):
         val_df = subsample(val_df, args.smoke_val, args.seed)
     print(f"[dados] train {len(train_df)} · val {len(val_df)}")
 
-    # Pesos por classe: inverso da frequência (no train completo), média 1.
+    # Class weights: inverse frequency (on full train set), mean 1.
     w = 1.0 / counts
     w = w / w.mean()
     class_w = torch.tensor(w, dtype=torch.float32, device=dev)
@@ -717,7 +676,7 @@ def train_phase2(model, dev, args, out_dir, models_dir):
     del Xtr, Xva
     free_gpu(dev)
 
-    # Controlo: a idade e o género não podem ter mudado na fase 2.
+    # Sanity check: age and gender must not have changed in phase 2.
     load_ckpt(models_dir / "phase2_best.pt", model, dev)
     control = control_phase1_unchanged(model, dev, args, meta1["val"])
 
@@ -734,7 +693,6 @@ def train_phase2(model, dev, args, out_dir, models_dir):
                    "control_phase1_unchanged": control},
     })
     return best
-
 
 def control_phase1_unchanged(model, dev, args, ref):
     _, val_df, _ = load_utkface_split(args.min_det_score)
@@ -755,16 +713,15 @@ def control_phase1_unchanged(model, dev, args, ref):
     return {"mae": now["mae"], "gender_macro_f1": now["gender_macro_f1"],
             "delta_mae": d_mae, "delta_f1": d_f1, "ok": bool(ok)}
 
-
 # ---------------------------------------------------------------------------
-# Exportação ONNX, validação e tempo em CPU
+# ONNX export, validation and CPU timing
 # ---------------------------------------------------------------------------
 
 def export_onnx(model, onnx_path):
     import onnx
     m = copy.deepcopy(model).cpu().eval()
     dummy = torch.zeros(1, 3, IMG_SIZE, IMG_SIZE)
-    buf = io.BytesIO()                                  # caminho com "º": via bytes
+    buf = io.BytesIO()                                  # path contains "º": via bytes
     torch.onnx.export(
         m, (dummy,), buf, dynamo=False, opset_version=17,
         input_names=["input"], output_names=["age", "gender", "expression"],
@@ -776,9 +733,8 @@ def export_onnx(model, onnx_path):
     print(f"[onnx] {onnx_path.relative_to(ROOT)} ({len(data) / 1e6:.1f} MB)")
     return data
 
-
 def validation_images(args):
-    # 64 imagens reais: 32 do UTKFace val + 32 do AffectNet val.
+    # 64 real images: 32 from UTKFace val + 32 from AffectNet val.
     _, utk_val, _ = load_utkface_split(args.min_det_score)
     aff_val = load_affectnet("val")
     paths = crop_paths(utk_val.sample(32, random_state=args.seed))
@@ -786,8 +742,7 @@ def validation_images(args):
     x = load_images(paths, "validação ONNX")
     return x.transpose(0, 3, 1, 2).astype(np.float32)
 
-
-# Diferença máxima entre o ONNX e o PyTorch, por saída.
+# Max absolute difference between ONNX and PyTorch, per output.
 def compare_onnx_torch(model, sess, x):
     m = copy.deepcopy(model).cpu().eval()
     with torch.inference_mode():
@@ -798,7 +753,6 @@ def compare_onnx_torch(model, sess, x):
     for i in range(3):
         diffs[names[i]] = float(np.abs(ref[i].numpy() - got[i]).max())
     return diffs
-
 
 def benchmark_cpu(sess, x, args):
     if args.smoke:
@@ -818,7 +772,6 @@ def benchmark_cpu(sess, x, args):
         print(f"[cpu] batch {bs}: {ms:.2f} ms/batch · {ms / bs:.2f} ms/cara")
     return timing, reps
 
-
 def validate_and_benchmark(model, onnx_bytes, args):
     x = validation_images(args)
     sess = ort.InferenceSession(onnx_bytes, providers=["CPUExecutionProvider"])
@@ -837,7 +790,6 @@ def validate_and_benchmark(model, onnx_bytes, args):
             "cpu_timing": timing, "cpu_timing_reps": reps,
             "cpu": cpu_name(), "providers": ["CPUExecutionProvider"]}
 
-
 # ---------------------------------------------------------------------------
 # Figuras
 # ---------------------------------------------------------------------------
@@ -849,7 +801,6 @@ def finish_axes(fig, ax, path):
     fig.tight_layout()
     fig.savefig(path, dpi=120)
     plt.close(fig)
-
 
 def plot_phase1(history, path):
     h = pd.DataFrame(history)
@@ -870,7 +821,6 @@ def plot_phase1(history, path):
     ax[2].legend()
     finish_axes(fig, ax, path)
 
-
 def plot_phase2(history, path):
     h = pd.DataFrame(history)
     fig, ax = plt.subplots(1, 2, figsize=(10, 4))
@@ -882,7 +832,6 @@ def plot_phase2(history, path):
     ax[1].set_title("Expressão visível — AffectNet val")
     ax[1].legend()
     finish_axes(fig, ax, path)
-
 
 # ---------------------------------------------------------------------------
 # Main
@@ -912,8 +861,7 @@ def parse_args():
     ap.add_argument("--cpu", action="store_true", help="forçar CPU no treino")
     return ap.parse_args()
 
-
-# Partes do config.json que não dependem do treino.
+# Parts of config.json that do not depend on training.
 def base_config(args, dev):
     age_decoding = (f"idade = clip(μ·{AGE_SCALE:.0f}, {AGE_MIN:.0f}, {AGE_MAX:.0f}); "
                     f"σ = exp(0.5·clip(log σ², {LOGVAR_MIN}, {LOGVAR_MAX}))·{AGE_SCALE:.0f}")
@@ -941,7 +889,6 @@ def base_config(args, dev):
         "smoke": args.smoke,
     }
 
-
 def export_and_check(model, args, out_dir, models_dir):
     onnx_path = models_dir / "multitask.onnx"
     data = export_onnx(model, onnx_path)
@@ -952,7 +899,6 @@ def export_and_check(model, args, out_dir, models_dir):
     onnx_info["outputs"] = {"age": "[batch,10]", "gender": "[batch,2]",
                             "expression": "[batch,8]"}
     update_config(out_dir, {"onnx": onnx_info})
-
 
 def main():
     # σ, → na consola do Windows
@@ -989,7 +935,6 @@ def main():
         train_phase2(model, dev, args, out_dir, models_dir)
         export_and_check(model, args, out_dir, models_dir)
     print(f"\n[ok] config: {(out_dir / 'config.json').relative_to(ROOT)}")
-
 
 if __name__ == "__main__":
     main()

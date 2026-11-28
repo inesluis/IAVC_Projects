@@ -1,11 +1,10 @@
-# eval_expression.py — Avaliação da expressão visível do modelo multi-tarefa (B4).
+# eval_expression.py — Visible expression evaluation for the multitask model (B4).
 import argparse
 import json
 import platform
 import sys
 import time
 from pathlib import Path
-
 import cv2
 import matplotlib
 matplotlib.use("Agg")
@@ -28,24 +27,22 @@ IMG_SIZE = 112
 EXPR_NAMES = ["anger", "disgust", "fear", "happy", "sad", "surprise",
               "neutral", "contempt"]
 CONTEMPT = 7
-# BTFER: pastas por ordem alfabética → mapear PELO NOME, nunca pela posição.
+# BTFER: folders in alphabetical order → map BY NAME, never by position.
 BTFER_TO_AFFECTNET = {"Angry": 0, "Disgust": 1, "Fear": 2, "Happy": 3,
                       "Sad": 4, "Surprise": 5, "Neutral": 6}
 IMG_EXT = [".jpg", ".jpeg", ".png"]
 SET_ORDER = ["affectnet_val", "affectnet_test", "affectnet_test_7cls", "btfer"]
 
-
 # ---------------------------------------------------------------------------
-# Utilitários
+# Utilities
 # ---------------------------------------------------------------------------
 
-# Lê BGR uint8 de um caminho com caracteres não-ASCII ("2º Ano").
+# Read BGR uint8 from a path with non-ASCII characters ("2º Ano").
 def read_image(path):
     data = np.fromfile(str(path), np.uint8)
     if data.size == 0:
         return None
     return cv2.imdecode(data, cv2.IMREAD_COLOR)
-
 
 def cpu_name():
     try:
@@ -56,15 +53,13 @@ def cpu_name():
     except Exception:
         return platform.processor() or "desconhecido"
 
-
 def softmax(z):
     z = z - z.max(axis=1, keepdims=True)
     e = np.exp(z)
     return e / e.sum(axis=1, keepdims=True)
 
-
 # ---------------------------------------------------------------------------
-# Dados
+# Data
 # ---------------------------------------------------------------------------
 
 def list_affectnet(split):
@@ -74,7 +69,6 @@ def list_affectnet(split):
             if p.suffix.lower() in IMG_EXT:
                 rows.append({"path": p, "file": f"{split}/{c}/{p.name}", "y": c})
     return pd.DataFrame(rows)
-
 
 def list_btfer():
     rows = []
@@ -90,9 +84,8 @@ def list_btfer():
                              "btfer_class": name, "y": BTFER_TO_AFFECTNET[name]})
     return pd.DataFrame(rows)
 
-
 # ---------------------------------------------------------------------------
-# Inferência
+# Inference
 # ---------------------------------------------------------------------------
 
 def load_batch(paths):
@@ -106,9 +99,8 @@ def load_batch(paths):
         imgs.append(img)
     return np.stack(imgs).transpose(0, 3, 1, 2).astype(np.float32)
 
-
-# multitask.onnx em CPU; entrada float32 (N, 3, 112, 112) BGR 0–255.
-# → (logits (N, 8), ms por imagem só na inferência).
+# multitask.onnx on CPU; input float32 (N, 3, 112, 112) BGR 0–255.
+# → (logits (N, 8), ms per image, inference only).
 def run_model(sess, paths, batch, desc):
     input_name = sess.get_inputs()[0].name
     out = []
@@ -120,13 +112,12 @@ def run_model(sess, paths, batch, desc):
         t_inf += time.perf_counter() - t
     return np.concatenate(out), t_inf / len(paths) * 1000
 
-
 # ---------------------------------------------------------------------------
-# Métricas
+# Metrics
 # ---------------------------------------------------------------------------
 
 def top_confusions(cm, names, k=5):
-    # Pares mais confundidos (anotado → previsto), em % da classe anotada.
+    # Most confused pairs (annotated → predicted), as % of annotated class.
     rown = cm / np.maximum(cm.sum(axis=1, keepdims=True), 1)
     pairs = []
     for i in range(len(names)):
@@ -138,7 +129,6 @@ def top_confusions(cm, names, k=5):
     for rate, count, t, p in pairs[:k]:
         top.append({"true": t, "pred": p, "rate": float(rate), "count": int(count)})
     return top
-
 
 def metrics(y, pred, labels):
     names = []
@@ -168,9 +158,8 @@ def metrics(y, pred, labels):
         "labels": names,
     }
 
-
-# Para cada limiar t: cobertura (fração com confiança ≥ t) e métricas
-# nesse subconjunto. As restantes seriam marcadas "incerto".
+# For each threshold t: coverage (fraction with confidence ≥ t) and metrics
+# on that subset. The rest would be marked "uncertain".
 def coverage_curve(y, pred, conf):
     rows = []
     for t in np.round(np.arange(0.0, 1.0, 0.05), 2):
@@ -194,13 +183,12 @@ def at_threshold(y, pred, conf, t):
         result["macro_f1_kept"] = float(f1_score(y[keep], pred[keep], average="macro"))
     return result
 
-
-# D8: % de imagens do BTFER em que o argmax de 8 classes seria "contempt".
+# D8: % of BTFER images where the 8-class argmax would be "contempt".
 def contempt_diagnostic(df, logits, y):
     pred8 = logits.argmax(1)
     is_c = pred8 == CONTEMPT
     by_class = {}
-    # por ordem do índice do AffectNet (Angry, Disgust, Fear, Happy, Sad, Surprise, Neutral)
+    # in AffectNet index order (Angry, Disgust, Fear, Happy, Sad, Surprise, Neutral)
     for name in BTFER_TO_AFFECTNET:
         m = (df["btfer_class"] == name).to_numpy()
         by_class[name] = {"n": int(m.sum()), "pct_contempt": float(is_c[m].mean() * 100)}
@@ -208,7 +196,6 @@ def contempt_diagnostic(df, logits, y):
             "by_true_class": by_class,
             "accuracy_if_contempt_counted_as_error": float((pred8 == y).mean()),
             "rule": "métrica principal = argmax sobre logits[:, :7]; isto é só diagnóstico"}
-
 
 # ---------------------------------------------------------------------------
 # Figuras
@@ -230,7 +217,6 @@ def draw_matrix(ax, m, fmt, title, names):
     ax.set_xticklabels(names, rotation=45, ha="right", fontsize=8)
     ax.set_yticklabels(names, fontsize=8)
 
-
 def plot_confusion(cm, names, title, path):
     cm = np.asarray(cm)
     cmn = cm / np.maximum(cm.sum(axis=1, keepdims=True), 1)
@@ -241,7 +227,6 @@ def plot_confusion(cm, names, title, path):
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
-
 
 def plot_coverage(c, title, path):
     fig, ax = plt.subplots(figsize=(6, 4))
@@ -259,9 +244,8 @@ def plot_coverage(c, title, path):
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
-
 # ---------------------------------------------------------------------------
-# Avaliação de um conjunto
+# Evaluate one dataset split
 # ---------------------------------------------------------------------------
 
 def save_predictions(df, y, pred, conf, logits, path):
@@ -276,12 +260,10 @@ def save_predictions(df, y, pred, conf, logits, path):
         pred_df["p_" + EXPR_NAMES[i]] = probs8[:, i]
     pred_df.to_csv(path, index=False)
 
-
 def save_json(data, path):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
-
-# labels = classes avaliadas; a previsão é o argmax só sobre essas.
+# labels = classes evaluated; prediction is argmax over those only.
 def evaluate(name, title, df, logits, labels, args):
     out = OUT / name
     out.mkdir(parents=True, exist_ok=True)
@@ -311,7 +293,6 @@ def evaluate(name, title, df, logits, labels, args):
           f"({worst['rate'] * 100:.1f} %)")
     return m
 
-
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -330,7 +311,6 @@ def parse_args():
                          "intra_vs_cross.csv a partir dos metrics.json em disco")
     return ap.parse_args()
 
-
 def check_class_order(config_path):
     if not config_path.exists():
         return
@@ -338,16 +318,14 @@ def check_class_order(config_path):
     if cfg["labels"]["expression"] != EXPR_NAMES:
         raise ValueError("ordem das classes no config.json diferente da esperada")
 
-
 def eval_val(sess, args, timing):
     df = list_affectnet("val")
     lg, timing["affectnet_val"] = run_model(sess, list(df["path"]), args.batch, "val")
     evaluate("affectnet_val", "AffectNet val (8 classes)", df, lg,
              list(range(8)), args)
 
-
 def eval_test(sess, args, timing):
-    print("⚠️  AffectNet test: avaliação intra final — correr uma só vez.")
+    print("AffectNet test: avaliação intra final — correr uma só vez.")
     df = list_affectnet("test")
     lg, timing["affectnet_test"] = run_model(sess, list(df["path"]), args.batch, "test")
     evaluate("affectnet_test", "AffectNet test, intra (8 classes)", df, lg,
@@ -355,7 +333,6 @@ def eval_test(sess, args, timing):
     keep = (df["y"] != CONTEMPT).to_numpy()
     evaluate("affectnet_test_7cls", "AffectNet test sem contempt (7 classes)",
              df[keep].reset_index(drop=True), lg[keep], list(range(CONTEMPT)), args)
-
 
 def eval_btfer(sess, args, timing):
     df = list_btfer()
@@ -368,7 +345,6 @@ def eval_btfer(sess, args, timing):
     print(f"    D8: {diag['pct_contempt_total']:.1f} % cairiam em contempt "
           f"(argmax de 8); acc se contasse como erro "
           f"{diag['accuracy_if_contempt_counted_as_error']:.3f}")
-
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -394,7 +370,6 @@ def main():
 
     write_summary(timing, args)
 
-
 def load_all_metrics():
     sets = {}
     for name in SET_ORDER:
@@ -405,9 +380,8 @@ def load_all_metrics():
         raise FileNotFoundError(f"nenhum metrics.json em {OUT}: corre primeiro a avaliação")
     return sets
 
-
 def write_table(sets):
-    # Tabela intra vs. cross.
+    # Intra vs. cross table.
     rows = []
     for name in sets:
         m = sets[name]
@@ -423,11 +397,10 @@ def write_table(sets):
         rows.append(r)
     pd.DataFrame(rows).to_csv(OUT / "intra_vs_cross.csv", index=False)
 
-
-# summary.json + intra_vs_cross.csv com TODOS os conjuntos que têm
-# <conjunto>/metrics.json em disco (os corridos agora já lá estão, porque o
-# `evaluate` os grava antes). Os tempos juntam-se aos do summary.json
-# anterior, para não perder os de conjuntos que não voltaram a correr.
+# summary.json + intra_vs_cross.csv with ALL sets that have
+# <set>/metrics.json on disk (those run now are already there, because
+# `evaluate` saves them first). Timings are merged with the previous
+# summary.json so sets not re-run are not lost.
 def write_summary(new_timing, args):
     sets = load_all_metrics()
     write_table(sets)
@@ -459,7 +432,6 @@ def write_summary(new_timing, args):
     save_json(summary, OUT / "summary.json")
     print(f"\n[ok] {(OUT / 'summary.json').relative_to(ROOT)} · "
           f"{(OUT / 'intra_vs_cross.csv').relative_to(ROOT)}")
-
 
 if __name__ == "__main__":
     main()

@@ -18,6 +18,7 @@
 \usepackage{enumitem}
 \usepackage{siunitx}
 \usepackage[hidelinks]{hyperref}
+\usepackage{tabularx}
 
 % ---------- cores ----------
 \definecolor{destaque}{HTML}{1F4E79}
@@ -91,8 +92,8 @@
 % ============================================================================
 
 Este relatório descreve o desenvolvimento de uma aplicação local de análise facial
-em tempo real, executada num portátil sem recurso a serviços externos.
-O sistema processa um fluxo de vídeo da câmara web e realiza, por ordem de módulo:
+em tempo real.
+O sistema processa um fluxo de vídeo da câmara web e realiza por ordem de módulo:
 (1)~deteção de faces, (2)~alinhamento geométrico, (3)~estimação de idade e género
 aparentes, (4)~classificação de expressão facial visível, e (5)~reconhecimento de
 identidade em galeria de dimensão reduzida.
@@ -107,11 +108,11 @@ e reconhecimento de identidade em galeria local por similaridade coseno sobre
 \emph{embeddings} ArcFace.
 
 A avaliação quantitativa cobre: deteção no WIDER FACE (AP = 0,363 para o SCRFD,
-1 face, 640\,px); estimação de idade (MAE = 4,81\,anos) e género
-(F1 = 92,9\,\%) no UTKFace; expressão facial no AffectNet (macro-F1 = 53,5\,\%) e
-em avaliação \emph{cross-dataset} no BTFER (macro-F1 = 62,6\,\%); e identidade
+1 face, 640\,px), estimação de idade (MAE = 4,81\,anos) e género
+(F1 = 92,9\,\%) no UTKFace, expressão facial no AffectNet (macro-F1 = 53,5\,\%) e
+em avaliação \emph{cross-dataset} no BTFER (macro-F1 = 62,6\,\%) e identidade
 com Rank-1 = 92,7\,\% numa galeria de 10 voluntários.
-O sistema corre inteiramente em CPU (\(\approx\)6 FPS, \(\approx\)154\,ms de latência,
+O sistema corre em CPU (\(\approx\)6 FPS, \(\approx\)154\,ms de latência,
 com atributos e identidade activos).
 
 % ============================================================================
@@ -125,22 +126,24 @@ Esta separação permite substituir qualquer módulo sem alterar a \emph{pipelin
 
 \begin{table}[H]
 \centering
+\small
+\setlength{\tabcolsep}{4pt}
 \caption{Módulos da \emph{pipeline} e respetivas responsabilidades.}
 \label{tab:modulos}
-\begin{tabular}{clll}
+\begin{tabularx}{\linewidth}{@{}c l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
 \toprule
 \textbf{M} & \textbf{Módulo} & \textbf{Método} & \textbf{Saída} \\
 \midrule
-1 & Aquisição de vídeo    & OpenCV \texttt{VideoCapture}        & \texttt{Frame} \\
-2 & Deteção de faces      & SCRFD (InsightFace); MediaPipe alt.\ & \texttt{list[Detection]} \\
-3 & Alinhamento           & Transformação de similaridade (5 pts)& \texttt{list[FaceCrop]} \\
-4a& Estimação idade/género& ResNet-18 multitarefa, UTKFace + AffectNet & idade (valor + intervalo), género, confiança \\
-4b& Reconhecimento expressão& ResNet-18 multitarefa, AffectNet 8 classes& expressão mais provável, probabilidades \\
-5 & Reconhecimento identidade & ArcFace (\texttt{buffalo\_sc}); galeria coseno & identidade ou \emph{Unknown} \\
-6 & Interface de utilizador & OpenCV overlay                    & stream anotado \\
-7 & Monitorização \emph{runtime} & \texttt{psutil}; temporizadores & FPS, latência, CPU, RAM \\
+1  & Aquisição de vídeo     & OpenCV \texttt{VideoCapture} & \texttt{Frame} \\
+2  & Deteção de faces       & SCRFD (InsightFace); MediaPipe alt. & \texttt{list[Detection]} \\
+3  & Alinhamento            & Transformação de similaridade (5 pts) & \texttt{list[FaceCrop]} \\
+4a & Estimação idade/género & ResNet-18 multitarefa, UTKFace + AffectNet & idade (valor + intervalo), género, confiança \\
+4b & Reconhecimento expressão & ResNet-18 multitarefa, AffectNet 8 classes & expressão mais provável, probabilidades \\
+5  & Reconhecimento identidade & ArcFace (\texttt{buffalo\_sc}); galeria coseno & identidade ou \emph{Unknown} \\
+6  & Interface de utilizador & OpenCV overlay & stream anotado \\
+7  & Monitorização \emph{runtime} & \texttt{psutil}; temporizadores & FPS, latência, CPU, RAM \\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \end{table}
 
 % ============================================================================
@@ -152,7 +155,7 @@ Esta separação permite substituir qualquer módulo sem alterar a \emph{pipelin
 O SCRFD (\emph{Sample and Computation Redistribution for Efficient Face
 Detection})~\cite{scrfd} é o detetor primário.
 Utiliza-se o modelo \texttt{buffalo\_sc} do projeto InsightFace, com janela de
-deteção de $640\times640$\,px e limiar de confiança $\geq 0{,}5$.
+deteção de $640\times640$\,px e limiar de confiança $\geq 0{,}5$ (default do InsightFace).
 O SCRFD devolve caixas delimitadoras, pontuações de confiança e 5 pontos de
 referência faciais (olho direito, olho esquerdo, ponta do nariz, canto direito
 e esquerdo da boca), necessários para o alinhamento.
@@ -305,8 +308,8 @@ No término da aplicação, as estatísticas são exportadas para
 \small
 \setlength{\tabcolsep}{4pt}
 \caption{Desempenho \emph{runtime} --- \emph{pipeline} completa com atributos e identidade
-         (CPU AMD Ryzen 7 8700F, sem GPU, câmara $640\times480$,
-         SCRFD $640\times640$, 2 faces, janela de 60 \emph{frames}).}
+         (CPU AMD Ryzen 7 8700F, 8 núcleos/16 \emph{threads}, sem GPU, câmara $640\times480$, SCRFD $640\times640$, 2 faces, janela de 60 \emph{frames}).
+         O total corresponde à soma das médias dos módulos.}
 \label{tab:runtime}
 \begin{tabular}{lrrrr}
 \toprule
@@ -322,13 +325,16 @@ Identidade (ArcFace, 10 IDs) & 43,4 & 36,4 & 117,1 & 277,0 \\
 \end{tabular}
 \end{table}
 
-\textbf{FPS observado:} 6,0. \textbf{Memória RSS:} 507,3\,MB.
-\textbf{CPU:} 683,6\,\% (equivale a $\approx$7 núcleos em paralelo via ONNX Runtime).
-O módulo de deteção e o de atributos dominam a latência (56 e 54\,ms respetivamente),
-refletindo inferência ONNX em CPU sem aceleração GPU.
-O alinhamento é negligenciável (0,8\,ms). A variância elevada nos percentis P95
-deve-se a picos de CPU partilhado durante a captura.
-
+\textbf{FPS observado:} 6,0 ($\approx$167\,ms por \emph{frame}; os $\approx$13\,ms
+não contabilizados na tabela correspondem à captura e à visualização).
+\textbf{Memória RSS:} 507,3\,MB.
+\textbf{CPU:} 683,6\,\% (valor instantâneo do \texttt{psutil}, somado por núcleo lógico. Equivale a $\approx$6,8 das 16 \emph{threads} disponíveis, $\approx$43\,\% da capacidade total).
+A deteção e os atributos dominam a latência (56 e 54\,ms, respetivamente),
+refletindo inferência ONNX Runtime em CPU sem aceleração GPU.
+O alinhamento é negligenciável (0,8\,ms).
+A variância elevada nos percentis P95 deve-se sobretudo à contenção entre as
+\emph{threads} das várias sessões ONNX Runtime (SCRFD, ResNet-18 e ArcFace),
+que competem pelos mesmos núcleos e a outros processos do sistema.
 % ============================================================================
 \section{Avaliação experimental}
 % ============================================================================
@@ -339,29 +345,35 @@ deve-se a picos de CPU partilhado durante a captura.
 
 A avaliação usa a partição de validação do WIDER FACE~\cite{widerface}:
 3\,226 imagens, 39\,112 faces anotadas.
-Para cada imagem, o SCRFD é executado com janela de deteção $640\times640$\,px
-e limiar de confiança 0,3 (valor baixo para maximizar a curva P/R).
-Uma deteção é considerada verdadeiro positivo se a IoU com a face anotada mais
-próxima for $\geq 0{,}5$ e essa face ainda não tiver sido associada.
+O SCRFD é executado com janela de deteção $640\times640$\,px e o MediaPipe com
+o modelo \emph{full-range}; ambos com limiar de confiança 0,3 (valor baixo para
+maximizar a curva P/R).
+Uma deteção é verdadeiro positivo se a IoU com uma face anotada ainda não
+associada for $\geq 0{,}5$.
+Na avaliação por subconjunto, a associação é feita contra todas as faces anotadas:
+deteções que correspondem a faces fora do subconjunto são ignoradas (não contam
+como falsos positivos), seguindo a prática do protocolo oficial do WIDER FACE.
 A \emph{Average Precision} (AP) é calculada pela interpolação de 11 pontos (VOC~2007).
 
 \subsubsection{Resultados}
 
 \begin{table}[H]
 \centering
-\caption{AP (IoU$\geq$0,5) por subconjunto — SCRFD vs.\ MediaPipe, CPU, WIDER FACE val.
-         Deteções totais: SCRFD 16\,186, MediaPipe 8\,537 (threshold conf$\geq$0,3).}
+\small
+\caption{AP (IoU$\geq$0,5) por subconjunto --- SCRFD vs.\ MediaPipe, CPU, WIDER FACE val
+         (limiar de confiança 0,3). \emph{Det.}: deteções avaliadas no subconjunto.
+         Tempo mediano por imagem: SCRFD 11,0\,ms, MediaPipe 6,6\,ms.}
 \label{tab:wider}
 \begin{tabular}{lrrrrr}
 \toprule
-\textbf{Subconjunto} & \textbf{GT faces} & \textbf{AP SCRFD} & \textbf{AP MediaPipe} & \textbf{ms/img SCRFD} & \textbf{ms/img MP} \\
+\textbf{Subconjunto} & \textbf{GT faces} & \textbf{AP SCRFD} & \textbf{Det.\ SCRFD} & \textbf{AP MP} & \textbf{Det.\ MP} \\
 \midrule
-Todas                  & 39\,112 & 0,363 & 0,171 & 10,9 & 7,5 \\
-Pequenas (h$<$32\,px)  & 26\,450 & 0,089 & 0,000 & 10,6 & 7,2 \\
-Médias (32--96\,px)    &  9\,765 & 0,479 & 0,150 & 10,0 & 8,0 \\
-Grandes (h$\geq$96\,px)&  2\,897 & 0,248 & 0,548 &  10,0 & 7,0 \\
-Ocluídas               & 15\,684 & 0,025 & 0,004 &  9,9 & 7,2 \\
-Pose atípica           &  1\,637 & 0,011 & 0,005 &  9,9 & 7,0 \\
+Todas                   & 39\,112 & 0,363 & 16\,186 & 0,171 & 8\,537 \\
+Pequenas (h$<$32\,px)   & 26\,450 & 0,260 &  6\,014 & 0,001 & 3\,302 \\
+Médias (32--96\,px)     &  9\,765 & 0,724 &  8\,215 & 0,287 & 6\,301 \\
+Grandes (h$\geq$96\,px) &  2\,897 & 0,893 &  3\,365 & 0,695 & 5\,502 \\
+Ocluídas                & 15\,684 & 0,170 &  2\,962 & 0,061 & 3\,640 \\
+Pose atípica            &  1\,637 & 0,254 &  1\,200 & 0,102 & 3\,489 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -369,72 +381,80 @@ Pose atípica           &  1\,637 & 0,011 & 0,005 &  9,9 & 7,0 \\
 \begin{figure}[H]
 \centering
 \includegraphics[width=0.65\linewidth]{results/pr_curve_comparison_zoom.png}
-\caption{Curva Precisão/Recall do SCRFD no WIDER FACE val (todas as faces, IoU$\geq$0,5; zoom: recall $\leq$0,6, precisão $\geq$0,6).}
+\caption{Curvas Precisão/Recall do SCRFD e do MediaPipe no WIDER FACE val
+         (todas as faces, IoU$\geq$0,5; zoom: recall $\leq$0,6, precisão $\geq$0,6).}
 \label{fig:pr_wider}
-\end{figure} 
+\end{figure}
 
 \subsubsection{Análise}
 
-O SCRFD supera o MediaPipe em todos os subconjuntos exceto faces grandes
-(AP 0,248 vs.\ 0,548), onde o MediaPipe, treinado em imagens de maior resolução, apresenta vantagem. Para faces pequenas (altura $<$32\,px), o MediaPipe obtém AP~=~0 --- não deteta praticamente nenhuma face neste intervalo de escala, contra AP~=~0,089 do SCRFD.
+O SCRFD supera o MediaPipe em todos os subconjuntos e a diferença aumenta à medida que as faces diminuem: 0,893 vs.\ 0,695 em faces grandes, 0,724 vs.\ 0,287 em médias e 0,260 vs.\ 0,001 em pequenas. O modelo \emph{full-range} do MediaPipe redimensiona a imagem para $192\times192$\,px, pelo que uma face com menos de 32\,px numa imagem do WIDER FACE fica reduzida a poucos píxeis e deixa de ser detetável. As faces obstruídas e com pose atípica são as mais difíceis para ambos os detetores (SCRFD 0,170 e 0,254; MediaPipe 0,061 e 0,102).
 
-Ambos os detetores têm recall limitado a $\approx 40\,\%$ no subconjunto completo, pela mesma razão: 67\,\% das faces anotadas têm altura inferior a 32\,px, abaixo da resolução efetiva a esta configuração. O MediaPipe é 1,4$\times$ mais rápido (7,5 vs.\ 10,9\,ms/img) mas com AP global inferior (0,171 vs.\ 0,363), tornando o SCRFD a escolha preferível para qualidade
-de deteção, e o MediaPipe adequado quando a velocidade é prioritária e as faces são grandes (câmara próxima). 
+No subconjunto completo, o recall máximo é $\approx$0,40 para o SCRFD e
+$\approx$0,13 para o MediaPipe (Figura~\ref{fig:pr_wider}). Este limite resulta de 67,6\,\% das faces anotadas terem altura inferior a 32\,px: com 16\,186 e 8\,537 deteções, o recall nunca poderia ultrapassar 41,4\,\% e 21,8\,\%, respetivamente. Como a AP de 11 pontos só soma precisão nos níveis de recall atingidos, o valor máximo possível é $5/11 \approx 0{,}45$ para o SCRFD e $2/11 \approx 0{,}18$ para o MediaPipe; a AP global reflete assim sobretudo o recall e não é diretamente comparável com os valores oficiais (Easy/Medium/Hard) do WIDER FACE.
+
+O MediaPipe é $\approx$1,7$\times$ mais rápido (mediana 6,6 vs.\ 11,0\,ms/img). A média do SCRFD nesta execução (57,3\,ms) está inflacionada por \emph{outliers} (P95 = 179\,ms) devidos a carga externa no sistema, razão pela qual se reporta a mediana. O SCRFD é, por isso, o detetor principal. O MediaPipe é uma alternativa leve válida apenas no cenário de webcam com o utilizador próximo da câmara, em que as faces são grandes (AP 0,695 em h$\geq$96\,px).
 
 \subsection{Reconhecimento de identidade}
 
 \subsubsection{Protocolo}
 
-A avaliação usa 41 imagens de teste da pasta \texttt{data/identity\_eval/<pessoa>/test/}
-(separadas das imagens de enrolamento), cobrindo as mesmas 10 identidades.
-Para cada imagem, o sistema extrai o \emph{embedding} ArcFace e compara com todos
-os \emph{templates} da galeria; a identidade é atribuída se a similaridade máxima
-superar o limiar $\tau$, caso contrário a resposta é \emph{Unknown}.
-O conjunto de teste contém apenas identidades inscritas: a taxa de falsa aceitação
-(FAR) não é avaliada quantitativamente por ausência de impostores externos
---- esta é uma limitação reconhecida da recolha de dados.
+A galeria contém 10 voluntários inscritos, com 4--6 imagens de enrolamento cada. O conjunto de teste tem 41 imagens desses voluntários, separadas das de enrolamento, e 17 imagens de 2 pessoas não inscritas (impostores).
+Para cada imagem, o sistema extrai o \emph{embedding} ArcFace e compara-o com todos os \emph{templates} da galeria. A identidade é atribuída se a similaridade máxima for $\geq\tau$, caso contrário a resposta é \emph{Unknown}. Reporta-se a taxa de identificação correta (Rank-1, com limiar), a taxa de falsa rejeição (FRR, voluntários classificados como \emph{Unknown}) e a taxa de falsa aceitação (FAR, impostores aceites como alguém da galeria), para $\tau\in[0{,}20;\,0{,}60]$.
 
 \subsubsection{Resultados}
 
 \begin{table}[H]
 \centering
-\caption{Avaliação de identidade --- galeria de 10 voluntários, 41 imagens de teste.
-         FAR não aplicável (sem impostores no conjunto de teste).}
+\small
+\caption{Avaliação de identidade --- galeria de 10 voluntários; 41 imagens de inscritos
+         e 17 de impostores. FA: impostores aceites.}
 \label{tab:identity}
-\begin{tabular}{lrrrrr}
+\begin{tabular}{crrrrr}
 \toprule
-\textbf{Limiar $\tau$} & \textbf{Rank-1} & \textbf{FAR} & \textbf{FRR} & \textbf{TP} & \textbf{FN} \\
+\textbf{Limiar $\tau$} & \textbf{Rank-1} & \textbf{FRR} & \textbf{FAR} & \textbf{FN} & \textbf{FA} \\
 \midrule
-0,30 & 0,927 & --- & 0,073 & 38 & 3 \\
-0,35 & 0,927 & --- & 0,073 & 38 & 3 \\
-0,40 & 0,927 & --- & 0,073 & 38 & 3 \\
-0,45 & 0,927 & --- & 0,073 & 38 & 3 \\
-0,50 & 0,927 & --- & 0,073 & 38 & 3 \\
+0,20 & 0,951 & 0,024 & 0,235 & 1 & 4/17 \\
+0,25 & 0,927 & 0,073 & 0,000 & 3 & 0/17 \\
+0,30 & 0,927 & 0,073 & 0,000 & 3 & 0/17 \\
+0,35 & 0,927 & 0,073 & 0,000 & 3 & 0/17 \\
+\textbf{0,40} & \textbf{0,927} & \textbf{0,073} & \textbf{0,000} & \textbf{3} & \textbf{0/17} \\
+0,45 & 0,927 & 0,073 & 0,000 & 3 & 0/17 \\
+0,50 & 0,927 & 0,073 & 0,000 & 3 & 0/17 \\
+0,55 & 0,927 & 0,073 & 0,000 & 3 & 0/17 \\
+0,60 & 0,902 & 0,098 & 0,000 & 4 & 0/17 \\
 \bottomrule
 \end{tabular}
-\end{table}
+\end{table} 
 
 \subsubsection{Análise}
 
-Rank-1 = 92,7\,\% (38 de 41 faces corretamente identificadas).
-FRR = 7,3\,\% (3 faces de voluntários inscritos rejeitadas como \emph{Unknown}).
-O desempenho é estável em toda a gama de limiares $[0{,}30;\, 0{,}50]$,
-indicando que as similaridades coseno dos acertos estão bem acima de 0,50
-e as rejeições bem abaixo de 0,30 --- não existe massa de pontuações na zona ambígua.
-O limiar por omissão $\tau = 0{,}40$ foi escolhido por critério conservador;
-a ausência de impostores impede calibração formal por ponto EER
-(limitação a reportar caso o sistema seja alargado a mais utilizadores).
-A rejeição de \emph{Unknown} foi verificada qualitativamente (§~\ref{sec:systests}).
+Para $\tau\in[0{,}25;\,0{,}55]$ o desempenho é estável: Rank-1 = 92,7\,\%
+(38 de 41), FRR = 7,3\,\% e nenhum impostor aceite. Fora deste intervalo surgem os dois tipos de erro: com $\tau=0{,}20$, 4 dos 17 impostores são aceites (FAR = 23,5\,\%) e um voluntário é confundido com outro. Com $\tau=0{,}60$, a FRR sobe para 9,8\,\%. O limiar por omissão $\tau=0{,}40$ situa-se no centro do patamar estável, com margem para ambos os lados. O valor $\tau=0{,}40$ foi fixado à partida (sem partição de validação, dado o reduzido número de imagens). A avaliação em vários limiares serve para análise de sensibilidade. Com apenas 17 imagens de 2 impostores, FAR = 0 corresponde a um limite superior de $\approx$17,6\,\% com 95\,\% de confiança (regra dos três, $3/17$); uma estimativa mais precisa exigiria mais impostores. A rejeição de \emph{Unknown} em tempo real foi também verificada qualitativamente (§\,9.3).
 
 \subsection{Testes de sistema (§6.2)}
 \label{sec:systests}
 
-\nota{Preencher após gravação do vídeo de demonstração: descrever brevemente
-(2--3 frases por cenário) os resultados dos seguintes testes:
-(1) pessoa única, poses variadas e diferentes distâncias;
-(2) duas pessoas em simultâneo;
-(3) pessoa não inscrita na galeria --- sistema deve devolver \emph{Unknown};
-(4) variações de iluminação.}
+Os testes foram realizados em tempo real com a \emph{pipeline} completa
+(SCRFD, atributos e identidade, $\tau=0{,}40$) e gravados no vídeo de demonstração.
+
+\textbf{(1) Pessoa única, poses, distâncias e oclusão.}
+A Carolina foi reconhecida a diferentes distâncias e em perfil (similaridade
+0,57--0,78). Com meia face tapada a identidade manteve-se (0,42--0,56). Com obstrução maior, a similaridade desceu abaixo de $\tau$ e a resposta passou a \emph{Unknown} (0,34--0,38). As expressões \emph{happy} (99\,\%) e \emph{surprise} (87\,\%) foram bem identificadas, mas a expressão prevista variou muito com a rotação da cabeça e a face neutra foi frequentemente classificada como \emph{contempt} (62--77\,\%).
+
+\textbf{(2) Várias pessoas em simultâneo.}
+Com duas e três pessoas inscritas no enquadramento, todas foram corretamente
+identificadas (similaridade 0,50--0,73), sem trocas de identidade.
+O FPS desce de $\approx$6 (1 face) para $\approx$4--5 (2 faces) e $\approx$3,5
+(3 faces), pois atributos e identidade são calculados por face.
+
+\textbf{(3) Pessoa não inscrita.}
+Foram mostradas no ecrã de um telemóvel duas faces: uma pessoa não inscrita,
+rejeitada como \emph{Unknown} em todos os \emph{frames} (0,09--0,12), e a Inês, reconhecida corretamente (0,70--0,83) após estabilizar a
+imagem. Nota que o sistema não distingue uma face real de uma fotografia.
+
+\textbf{(4) Variações de iluminação.}
+Em baixa luminosidade a identidade manteve-se (0,66), com o recorte sinalizado como desfocado (\texttt{[blur]}) e os atributos marcados como incertos (\texttt{?}). Com iluminação forte a identificação manteve-se estável (0,64--0,65). As estimativas de idade variaram entre \emph{frames} (19--41 anos para a mesma pessoa), sobretudo com mudanças de expressão e iluminação.
 
 \subsection{Estimação de atributos --- idade e género}
 
@@ -449,7 +469,7 @@ A rejeição de \emph{Unknown} foi verificada qualitativamente (§~\ref{sec:syst
 % ============================================================================
 
 O sistema processa dados biométricos e deve ser restrito a uma demonstração
-educacional controlada com participação informada:
+educacional controlada com consentimento:
 
 \begin{itemize}
   \item \textbf{Inferência local.} Nenhum \emph{frame}, recorte ou vetor de
@@ -461,39 +481,20 @@ educacional controlada com participação informada:
         configuração facial visível, não estado emocional interno.
   \item \textbf{Género definido pelo \emph{dataset}.} A classificação de género
         reflete as categorias de anotação do conjunto de treino, não a identidade
-        de género da pessoa.
-  \item \textbf{Uso não autorizado.} O sistema não deve ser usado para
-        vigilância, controlo de acesso, decisões disciplinares ou qualquer
-        decisão com consequências.
+        de género da pessoa. 
 \end{itemize}
 
 % ============================================================================
 \section{Conclusões}
 % ============================================================================
 
-O sistema desenvolvido demonstra a viabilidade de uma \emph{pipeline} de análise
-facial em tempo real inteiramente local, integrando cinco módulos sobre modelos
-pré-treinados, sem treino de redes de raiz.
+O sistema desenvolvido demonstra a viabilidade de uma \emph{pipeline} de análise facial em tempo real inteiramente local, integrando cinco módulos sobre modelos pré-treinados, sem treino de redes de raiz.
 
-Os principais resultados são: deteção SCRFD com AP~=~0,363 no WIDER FACE
-(limitado por faces pequenas, 67\,\% do \emph{dataset}); estimação de idade com
-MAE~=~4,81\,anos e género com F1~=~92,9\,\% no UTKFace; expressão facial com
-macro-F1~=~53,5\,\% (intra-dataset, AffectNet) e 62,6\,\% em avaliação
-\emph{cross-dataset} no BTFER; e identidade com Rank-1~=~92,7\,\% numa galeria
-de 10 voluntários.
+Os principais resultados são: deteção SCRFD com AP~=~0,363 no WIDER FACE completo e 0,893 em faces grandes (superior ao MediaPipe em todos os subconjuntos). Estimação de idade com MAE~=~4,81\,anos e género com F1~=~92,9\,\% no UTKFace. Expressão facial com macro-F1~=~53,5\,\% (AffectNet) e 62,6\,\% em avaliação \emph{cross-dataset} no BTFER. Por fim identidade com Rank-1~=~92,7\,\% numa galeria de 10 voluntários, sem impostores aceites (0/17) para $\tau\in[0{,}25;\,0{,}55]$.
 
-O principal constrangimento é a ausência de GPU: a \emph{pipeline} completa
-(deteção + atributos + identidade) opera a $\approx$6\,FPS em CPU, com latência
-de $\approx$154\,ms. A deteção e os atributos dominam cada um com $\approx$54\,ms,
-o que poderia ser reduzido com inferência GPU ou modelos mais leves.
+Constatou-se limitações reconhecidas tais como recall reduzido em faces pequenas ($<$32\,px, 67\,\% do WIDER FACE). FAR foi estimada com apenas 2 impostores e limiar $\tau$ escolhido sem partição de validação separada, embora situado num patamar estável.
 
-Limitações reconhecidas incluem: recall reduzido para faces pequenas;
-FAR não avaliada quantitativamente por ausência de impostores externos;
-e limiar de identidade $\tau$ não calibrado em partição de validação separada
-(inviável com o reduzido número de imagens por voluntário).
-
-\nota{Completar com contribuições individuais (Inês: M4 treino e avaliação expression/age-gender)
-e qualquer observação adicional dos testes de sistema.}
+\nota{Completar com contribuições individuais (Inês: M4 treino e avaliação expression/age-gender) e qualquer observação adicional dos testes de sistema.}
 
 % ============================================================================
 %  REFERÊNCIAS

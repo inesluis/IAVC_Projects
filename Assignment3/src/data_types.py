@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from typing import Optional
 import numpy as np
 
-
 @dataclass
 class Frame:
     # Output of Module 1 (video acquisition)
@@ -12,7 +11,6 @@ class Frame:
     timestamp: float     # seconds since source open
     frame_idx: int
     fps: float           # source nominal FPS
-
 
 @dataclass
 class Detection:
@@ -22,7 +20,6 @@ class Detection:
     landmarks: np.ndarray   # (5, 2) float32 (x, y): right-eye, left-eye,
                             # nose-tip, right-mouth, left-mouth; None when
                             # the detector does not provide landmarks
-
 
 @dataclass
 class FaceCrop:
@@ -35,13 +32,11 @@ class FaceCrop:
     laplacian_var: float    # blur proxy: Laplacian variance of the crop
                             # low value (~< 50) = blurry / low quality
 
-
 @dataclass
 class Embedding:
     # Output of Module 5 (identity recognition) — one per FaceCrop
     vector: np.ndarray      # (512,) float32, L2-normalised ArcFace embedding
     face_crop: FaceCrop     # source crop
-
 
 @dataclass
 class AttributePrediction:

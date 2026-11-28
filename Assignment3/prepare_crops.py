@@ -20,18 +20,15 @@ DATA = ROOT / "data"
 OUT = DATA / "crops112"
 IMG_EXT = [".jpg", ".jpeg", ".png", ".bmp"]
 
-
 def imread(p):
     buf = np.fromfile(str(p), np.uint8)
     if buf.size == 0:
         return None
     return cv2.imdecode(buf, cv2.IMREAD_COLOR)
 
-
 def imwrite(p, img):
     p.parent.mkdir(parents=True, exist_ok=True)
     cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 95])[1].tofile(str(p))
-
 
 def images_in(folder):
     files = []
@@ -39,7 +36,6 @@ def images_in(folder):
         if p.is_file() and p.suffix.lower() in IMG_EXT:
             files.append(p)
     return files
-
 
 # (origem, destino relativo a data/crops112) para cada imagem.
 def list_images(name):
@@ -60,7 +56,6 @@ def list_images(name):
         raise ValueError(name)
     return items
 
-
 # Margem → SCRFD → FaceAligner(112) → to_attr_crop.
 class Cropper:
 
@@ -77,7 +72,7 @@ class Cropper:
             self.pads.append(retry_pad)
         self.aligner = FaceAligner(out_size=112)
 
-    # Cara de maior confiança, ou None.
+    # Highest-confidence face, or None.
     def detect_best(self, img):
         boxes, kpss = self.det.detect(img, input_size=(self.det_size, self.det_size))
         if boxes is None or len(boxes) == 0 or kpss is None:
@@ -89,8 +84,8 @@ class Cropper:
         return d, len(boxes)
 
     def border_fraction(self, padded_shape, p, h, w, d):
-        # fração do recorte que cai fora da imagem original (borda preta):
-        # passa uma máscara de 1s pelo mesmo pipeline
+        # fraction of crop that falls outside the original image (black border):
+        # pass a mask of 1s through the same pipeline
         mask = np.zeros(padded_shape, np.uint8)
         mask[p:p + h, p:p + w] = 255
         m = to_attr_crop(self.aligner.align(Frame(mask, 0.0, 0, 0.0), d).image, 112)
@@ -132,12 +127,10 @@ def parse_args():
     ap.add_argument("--overwrite", action="store_true")
     return ap.parse_args()
 
-
 def load_old_manifest(manifest_f, overwrite):
     if manifest_f.exists() and not overwrite:
         return pd.read_csv(manifest_f)
     return pd.DataFrame(columns=["dataset", "src", "dst"])
-
 
 def dataset_summary(name, rows, n_items, counts, seconds):
     border = []
@@ -164,8 +157,7 @@ def dataset_summary(name, rows, n_items, counts, seconds):
         s["ms_per_image"] = None
     return s
 
-
-# Recorta um dataset; acrescenta a `rows` e `fails`. Devolve o resumo.
+# Recorta um dataset. Acrescenta a `rows` e `fails`. Devolve o resumo
 def process_dataset(name, crop, args, done, rows, fails):
     items = list_images(name)
     if args.limit:
@@ -206,7 +198,7 @@ def process_dataset(name, crop, args, done, rows, fails):
 
 
 def save_manifest(old, rows, manifest_f):
-    # manifest: junta as linhas novas às já existentes (retoma)
+    # manifest: append new rows to existing ones (resume support)
     new = pd.DataFrame(rows)
     if len(old) == 0:
         man = new
@@ -218,7 +210,6 @@ def save_manifest(old, rows, manifest_f):
     if len(man) > 0:
         OUT.mkdir(parents=True, exist_ok=True)
         man.sort_values("dst").to_csv(manifest_f, index=False)
-
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
@@ -254,7 +245,6 @@ def main():
         json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\nRecortes em {OUT.relative_to(ROOT)}/ · falhas em "
           f"results/crops112_failures.csv · resumo em results/crops112_summary.json")
-
 
 if __name__ == "__main__":
     main()

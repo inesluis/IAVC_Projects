@@ -4,12 +4,10 @@ import json
 import random
 import sys
 from pathlib import Path
-
 import cv2
 import numpy as np
 import pandas as pd
 from skimage import transform as trans
-
 from src.face_alignment import _ARCFACE_DST_112
 
 ROOT = Path(__file__).resolve().parent
@@ -19,17 +17,14 @@ CLASSES = ["anger", "disgust", "fear", "happy", "sad", "surprise",
 POINTS = ["eye_r", "eye_l", "nose", "mouth_r", "mouth_l"]
 ARC = _ARCFACE_DST_112.astype(np.float64)
 
-
 def imread(p):
     return cv2.imdecode(np.fromfile(str(p), np.uint8), cv2.IMREAD_COLOR)
-
 
 def imwrite(p, img):
     p.parent.mkdir(parents=True, exist_ok=True)
     cv2.imencode(p.suffix, img)[1].tofile(str(p))
 
-
-# Matriz 3×3 da semelhança que leva src → dst (mínimos quadrados).
+# 3×3 similarity matrix mapping src → dst (least squares).
 def similarity(src, dst):
     try:
         t = trans.SimilarityTransform.from_estimate(src, dst)   # skimage>=0.26
@@ -38,20 +33,17 @@ def similarity(src, dst):
         t.estimate(src, dst)
     return t.params
 
-
 def decompose(M):
     return {"scale": float(np.sqrt(abs(np.linalg.det(M[:2, :2])))),
             "rot_deg": float(np.degrees(np.arctan2(M[1, 0], M[0, 0]))),
             "tx": float(M[0, 2]),
             "ty": float(M[1, 2])}
 
-
 # Recorte size×size em que src_pts (na imagem) caem em dst_pts.
 def warp_to(img, src_pts, dst_pts, size=112):
     M = similarity(src_pts, dst_pts)[:2]      # imagem → recorte (direto)
     return cv2.warpAffine(img, M, (size, size), flags=cv2.INTER_LINEAR,
                           borderMode=cv2.BORDER_CONSTANT, borderValue=0)
-
 
 def sample(root, n_per_class, seed):
     rng = random.Random(seed)
@@ -62,12 +54,10 @@ def sample(root, n_per_class, seed):
             out.append((f, c))
     return out
 
-
 def draw_points(img, pts, color, scale, r=3):
     for x, y in pts:
         center = (int(round(x * scale)), int(round(y * scale)))
         cv2.circle(img, center, r, color, -1, cv2.LINE_AA)
-
 
 def label(img, txt):
     cv2.putText(img, txt, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2,
@@ -75,10 +65,8 @@ def label(img, txt):
     cv2.putText(img, txt, (6, 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 1,
                 cv2.LINE_AA)
 
-
 def r2(x):
     return round(float(x), 2)
-
 
 # {ponto: valor arredondado} para os 5 pontos.
 def points_dict(values):
@@ -90,7 +78,6 @@ def points_dict(values):
         else:
             d[POINTS[i]] = [r2(v[0]), r2(v[1])]
     return d
-
 
 def parse_args():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[1])
@@ -104,7 +91,6 @@ def parse_args():
     ap.add_argument("--n-fig", type=int, default=6)
     ap.add_argument("--out", default="results/affectnet_alignment")
     return ap.parse_args()
-
 
 # 1) Landmarks de todas as imagens.
 def detect_landmarks(det, items, args):
@@ -135,16 +121,14 @@ def detect_landmarks(det, items, args):
         imgs.append((img, kps, c))
     return pd.DataFrame(rows), np.stack(kps_all), imgs
 
-
 def affectnet_region(M_fix):
-    # região do AffectNet vista no recorte ArcFace (deve caber em [0, 112])
+    # AffectNet region seen in the ArcFace crop (should fit within [0, 112])
     inv = np.linalg.inv(M_fix)
     corners = np.array([[0, 0, 1], [112, 0, 1], [0, 112, 1], [112, 112, 1]], float)
     corners = corners @ inv.T
     xy = corners[:, :2]
     inside = bool((xy >= -0.5).all() and (xy <= 112.5).all())
     return xy, inside
-
 
 # 4) Ida e volta: original → ArcFace → to_attr_crop ≈ original.
 def roundtrip(imgs, M_fix, n_fig):
@@ -166,7 +150,6 @@ def roundtrip(imgs, M_fix, n_fig):
             fig.append((img112, kps, arc, c, back))
             classes_in_fig.append(c)
     return rec_err, fig
-
 
 def make_summary(args, df, K, T_aff, d_aff, d_arc, fix, corners, inside, rec_err):
     ok = df["detected"].astype(bool)
@@ -202,7 +185,6 @@ def make_summary(args, df, K, T_aff, d_aff, d_arc, fix, corners, inside, rec_err
                                           "median": r2(np.median(rec_err))},
     }
 
-
 def make_figure(fig, T_aff, path):
     # 5) Figura -----------------------------------------------------------
     # verde = SCRFD | azul = template AffectNet | vermelho = template ArcFace
@@ -231,7 +213,6 @@ def make_figure(fig, T_aff, path):
         parts.append(gap)
     imwrite(path, np.vstack(parts[:-1]))
 
-
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     args = parse_args()
@@ -246,7 +227,7 @@ def main():
 
     df, K, imgs = detect_landmarks(det, items, args)        # K: (n, 5, 2)
 
-    # 2) Template do AffectNet e dispersão --------------------------------
+    # 2) AffectNet template and spread ------------------------------------
     T_aff = np.median(K, axis=0)                            # (5, 2)
     d_aff = np.linalg.norm(K - T_aff, axis=2)               # (n, 5)
     d_arc = np.linalg.norm(K - ARC, axis=2)
@@ -254,7 +235,7 @@ def main():
     df.loc[ok, "err_affectnet_px"] = d_aff.mean(axis=1)
     df.loc[ok, "err_arcface_px"] = d_arc.mean(axis=1)
 
-    # 3) Semelhança fixa ArcFace → AffectNet ------------------------------
+    # 3) Fixed ArcFace → AffectNet similarity ----------------------------
     M_fix = similarity(ARC, T_aff)
     fix = decompose(M_fix)
     corners, inside = affectnet_region(M_fix)
@@ -281,7 +262,6 @@ def main():
 
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     print(f"\nSaídas em {out.relative_to(ROOT)}/")
-
 
 if __name__ == "__main__":
     main()

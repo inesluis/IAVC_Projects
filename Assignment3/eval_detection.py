@@ -1,12 +1,10 @@
 # eval_detection.py — WIDER FACE validation evaluation
 # Evaluates SCRFD (and optionally MediaPipe) on WIDER FACE val split.
 from __future__ import annotations
-
 import argparse
 import time
 from pathlib import Path
 from typing import NamedTuple
-
 import cv2
 import numpy as np
 
@@ -16,7 +14,6 @@ import numpy as np
 _DATA_ROOT = Path(__file__).parent / "data" / "wider_face"
 _ANN_FILE  = _DATA_ROOT / "wider_face_split" / "wider_face_val_bbx_gt.txt"
 _IMG_ROOT  = _DATA_ROOT / "WIDER_val" / "images"
-
 
 # ---------------------------------------------------------------------------
 # Annotation parser
@@ -34,7 +31,6 @@ class FaceAnnotation(NamedTuple):
     @property
     def area(self) -> float:
         return (self.x2 - self.x1) * (self.y2 - self.y1)
-
 
 # Returns {relative_img_path: [FaceAnnotation, ...]}
 # Boxes with w=0 or h=0 (degenerate) are skipped.
@@ -69,7 +65,6 @@ def parse_annotations(ann_file: Path) -> dict[str, list[FaceAnnotation]]:
             annotations[rel_path] = faces
     return annotations
 
-
 # ---------------------------------------------------------------------------
 # IoU
 # ---------------------------------------------------------------------------
@@ -88,7 +83,6 @@ def iou(box: np.ndarray, gts: np.ndarray) -> np.ndarray:
     union = area_box + area_gts - inter
     return np.where(union > 0, inter / union, 0.0)
 
-
 # ---------------------------------------------------------------------------
 # AP computation (VOC 11-point interpolation)
 # ---------------------------------------------------------------------------
@@ -100,7 +94,6 @@ def compute_ap(recalls: np.ndarray, precisions: np.ndarray) -> float:
         p = precisions[recalls >= t]
         ap += (p.max() if p.size > 0 else 0.0)
     return ap / 11.0
-
 
 # ---------------------------------------------------------------------------
 # Subset definitions
@@ -123,7 +116,6 @@ def _subset_mask(faces: list[FaceAnnotation], subset: str) -> list[bool]:
     if subset == "pose":
         return [not f.invalid and f.pose == 1 for f in faces]
     return [not f.invalid for f in faces]
-
 
 # ---------------------------------------------------------------------------
 # Core evaluation
@@ -174,29 +166,29 @@ def evaluate(
 
         # Filter GT by subset
         mask = _subset_mask(face_anns, subset)
-        valid_gts = [f for f, m in zip(face_anns, mask) if m]
-        n_gt_total += len(valid_gts)
+        in_subset = np.array(mask, dtype=bool)
+        n_gt_total += int(in_subset.sum())
 
-        if not valid_gts:
-            # All detections on this image are FP for this subset
-            for det in detections:
-                all_scores.append(det.confidence)
-                all_tp.append(0)
-            n_images += 1
-            continue
+        # Match contra TODAS as GT; deteções que acertam numa face fora do
+        # subconjunto (ou invalid) são ignoradas, não contam como FP.
+        all_boxes = np.array([[f.x1, f.y1, f.x2, f.y2] for f in face_anns]).reshape(-1, 4)
+        matched = np.zeros(len(face_anns), dtype=bool)
 
-        gt_boxes = np.array([[f.x1, f.y1, f.x2, f.y2] for f in valid_gts])
-        matched_gt = [False] * len(valid_gts)
-
-        # Sort detections by confidence for per-image greedy matching
         sorted_dets = sorted(detections, key=lambda d: d.confidence, reverse=True)
         for det in sorted_dets:
-            ious = iou(det.bbox, gt_boxes)
-            best_j = int(np.argmax(ious))
-            if ious[best_j] >= iou_threshold and not matched_gt[best_j]:
-                matched_gt[best_j] = True
+            if len(all_boxes) == 0:
                 all_scores.append(det.confidence)
-                all_tp.append(1)
+                all_tp.append(0)
+                continue
+            ious = iou(det.bbox, all_boxes)
+            ious[matched] = -1.0               # cada GT só faz match uma vez
+            j = int(np.argmax(ious))
+            if ious[j] >= iou_threshold:
+                matched[j] = True
+                if in_subset[j]:
+                    all_scores.append(det.confidence)
+                    all_tp.append(1)
+                # else: ignorada
             else:
                 all_scores.append(det.confidence)
                 all_tp.append(0)
@@ -233,7 +225,6 @@ def evaluate(
         "n_det": len(all_scores),
     }
 
-
 # ---------------------------------------------------------------------------
 # Report
 # ---------------------------------------------------------------------------
@@ -259,7 +250,6 @@ def print_report(name: str, results: dict[str, dict]) -> None:
               f"p50={np.percentile(t,50):.1f}ms  "
               f"p95={np.percentile(t,95):.1f}ms  "
               f"fps~{1000/np.mean(t):.1f}")
-
 
 # ---------------------------------------------------------------------------
 # CLI
@@ -318,7 +308,6 @@ def _make_plot(all_results: dict, args: argparse.Namespace) -> None:
         print(f"\nPR curve saved: {args.plot}")
     except ImportError:
         print("matplotlib not installed — skipping plot")
-
 
 def main() -> None:
     args = _parse()
@@ -392,7 +381,6 @@ def main() -> None:
     # Optional PR curve plot
     if args.plot:
         _make_plot(all_results, args)
-
 
 if __name__ == "__main__":
     main()

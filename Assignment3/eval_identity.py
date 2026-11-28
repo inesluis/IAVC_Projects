@@ -1,17 +1,13 @@
 # eval_identity.py — Identity recognition evaluation
 # Evaluates Rank-1, FAR, FRR and threshold sensitivity on a small gallery.
 from __future__ import annotations
-
 import argparse
 from pathlib import Path
-
 import cv2
 import numpy as np
 
-
 _DEFAULT_DATA = Path(__file__).parent / "data" / "identity_eval"
 _IMG_EXTS = {".jpg", ".jpeg", ".png", ".bmp"}
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -20,7 +16,6 @@ _IMG_EXTS = {".jpg", ".jpeg", ".png", ".bmp"}
 def _load_image(path: Path) -> np.ndarray | None:
     img = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
     return img
-
 
 # Detect + align all images in folder. Returns list[FaceCrop].
 def _crops_from_folder(folder: Path, aligner, detector) -> list:
@@ -43,12 +38,13 @@ def _crops_from_folder(folder: Path, aligner, detector) -> list:
         crops.append(crop)
     return crops
 
-
 # ---------------------------------------------------------------------------
 # Evaluation
 # ---------------------------------------------------------------------------
 
-# Returns dict with tp, fp, fn, tn, rank1, far, frr for given threshold.
+# Returns dict with rank1, far, frr and counts for given threshold.
+# Inscritos (têm enrol/):  tp = certo, fn = Unknown, misid = pessoa errada
+# Impostores (sem enrol/): tn = Unknown, fa = aceite como alguém da galeria
 def evaluate_threshold(
     gallery,
     embedder,
@@ -56,49 +52,46 @@ def evaluate_threshold(
     threshold: float,
 ) -> dict:
     gallery.threshold = threshold
-    tp = fp = fn = tn = 0
-    rank1_correct = rank1_total = 0
+    tp = fn = misid = 0
+    tn = fa = 0
 
     for true_name, embs in test_embeddings.items():
+        enrolled = true_name in gallery.identities
         for emb in embs:
             pred_name, sim = gallery.identify(emb)
-            rank1_total += 1
 
-            if true_name in gallery.identities:
+            if enrolled:
                 # enrolled person — should be recognised
                 if pred_name == true_name:
                     tp += 1
-                    rank1_correct += 1
                 elif pred_name == "Unknown":
-                    fn += 1   # false rejection
+                    fn += 1      # false rejection
                 else:
-                    fp += 1   # wrong person matched
+                    misid += 1   # wrong person matched
             else:
                 # unenrolled person — should be "Unknown"
                 if pred_name == "Unknown":
                     tn += 1
                 else:
-                    fp += 1   # false acceptance
+                    fa += 1      # false acceptance
 
-    total_enrolled_tests   = sum(len(v) for k, v in test_embeddings.items()
-                                 if k in gallery.identities)
-    total_unenrolled_tests = sum(len(v) for k, v in test_embeddings.items()
-                                 if k not in gallery.identities)
+    n_enrolled   = tp + fn + misid
+    n_unenrolled = tn + fa
 
-    far = fp / total_unenrolled_tests if total_unenrolled_tests > 0 else 0.0
-    frr = fn / total_enrolled_tests   if total_enrolled_tests   > 0 else 0.0
-    rank1 = rank1_correct / rank1_total if rank1_total > 0 else 0.0
+    rank1 = tp / n_enrolled   if n_enrolled   > 0 else 0.0
+    frr   = fn / n_enrolled   if n_enrolled   > 0 else 0.0
+    far   = fa / n_unenrolled if n_unenrolled > 0 else 0.0
 
     return {
         "threshold": threshold,
         "rank1":     round(rank1, 4),
         "far":       round(far, 4),
         "frr":       round(frr, 4),
-        "tp": tp, "fp": fp, "fn": fn, "tn": tn,
-        "n_enrolled_tests":   total_enrolled_tests,
-        "n_unenrolled_tests": total_unenrolled_tests,
+        "tp": tp, "fp": misid + fa, "fn": fn, "tn": tn,
+        "misid": misid, "fa": fa,
+        "n_enrolled_tests":   n_enrolled,
+        "n_unenrolled_tests": n_unenrolled,
     }
-
 
 # ---------------------------------------------------------------------------
 # CLI
@@ -117,7 +110,6 @@ def _parse() -> argparse.Namespace:
     p.add_argument("--plot", default=None,
                    help="Save FAR/FRR vs threshold plot (e.g. results/identity_eval.png)")
     return p.parse_args()
-
 
 def main() -> None:
     args = _parse()
@@ -229,7 +221,6 @@ def main() -> None:
             print(f"Plot saved: {args.plot}")
         except ImportError:
             print("matplotlib not installed — skipping plot")
-
 
 if __name__ == "__main__":
     main()

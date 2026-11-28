@@ -1,16 +1,13 @@
 # Module 7 — Runtime Monitoring
 # Tracks per-module latency, FPS, CPU and memory usage.
 from __future__ import annotations
-
 import json
 import time
 from collections import deque
 from contextlib import contextmanager
 from pathlib import Path
-
 import numpy as np
 import psutil
-
 
 # Accumulates per-module timing + system resource usage.
 class RuntimeMonitor:
@@ -20,6 +17,7 @@ class RuntimeMonitor:
         self._modules: dict[str, deque[float]] = {}   # module → deque of ms values
         self._frame_times: deque[float] = deque(maxlen=window)
         self._proc = psutil.Process()
+        self._proc.cpu_percent(interval=None)  # prime the baseline; first call always returns 0
         self._t_frame_start: float | None = None
 
     # ------------------------------------------------------------------

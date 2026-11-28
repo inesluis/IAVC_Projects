@@ -2,17 +2,13 @@
 # Captures frames from webcam (or video file), detects faces, aligns crops,
 # and optionally runs identity recognition against a small gallery.
 from __future__ import annotations
-
 import argparse
 import time
 from collections import deque
-
 import cv2
 import numpy as np
-
 from src import VideoSource, build_detector, FaceAligner, RuntimeMonitor
 from src.data_types import AttributePrediction, Detection, FaceCrop
-
 
 # ---------------------------------------------------------------------------
 # Drawing helpers
@@ -101,7 +97,6 @@ def _build_crop_panel(crops: list[FaceCrop], panel_w: int) -> np.ndarray | None:
         cells.append(thumb)
     return np.hstack(cells)
 
-
 def _draw_stats(
     image: np.ndarray,
     fps: float,
@@ -136,7 +131,6 @@ def _draw_stats(
         cv2.putText(image, line, (10, y),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.55, col, 1, cv2.LINE_AA)
         y += 20
-
 
 # ---------------------------------------------------------------------------
 # Main loop
@@ -390,7 +384,6 @@ def run(args: argparse.Namespace) -> None:
     monitor.print_summary()
     monitor.save("results/runtime_stats.json")
     print("Runtime stats saved: results/runtime_stats.json")
-
 
 # ---------------------------------------------------------------------------
 # CLI

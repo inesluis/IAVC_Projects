@@ -1,15 +1,11 @@
 # Module 5 — Identity Recognition
 # ArcFace embeddings (InsightFace buffalo_sc) + small gallery (<20 identities).
 from __future__ import annotations
-
 import json
 from pathlib import Path
-
 import cv2
 import numpy as np
-
 from .data_types import Embedding, FaceCrop
-
 
 # ---------------------------------------------------------------------------
 # ArcFace embedder
@@ -54,7 +50,6 @@ class ArcFaceEmbedder:
 
     def embed_all(self, crops: list[FaceCrop]) -> list[Embedding]:
         return [self.embed(c) for c in crops]
-
 
 # ---------------------------------------------------------------------------
 # Identity gallery

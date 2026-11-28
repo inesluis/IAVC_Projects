@@ -18,10 +18,10 @@ class FaceDetector(abc.ABC):
     def detect(self, frame: Frame) -> List[Detection]: ...  # abstract
 
 # ---------------------------------------------------------------------------
-# Back-end 1 — InsightFace SCRFD  (PDF primary recommendation)
+# Back-end 1 — InsightFace SCRFD  
 # ---------------------------------------------------------------------------
 
-# Face detector backed by InsightFace SCRFD.
+# Face detector backed by InsightFace SCRFD
 class SCRFDDetector(FaceDetector):
 
     def __init__(
@@ -70,7 +70,7 @@ class SCRFDDetector(FaceDetector):
         return detections
 
 # ---------------------------------------------------------------------------
-# Back-end 2 — Google MediaPipe  (lightweight alternative)
+# Back-end 2 — Google MediaPipe 
 # ---------------------------------------------------------------------------
 
 # Face detector backed by Google MediaPipe Face Detection (Tasks API, v0.10+).

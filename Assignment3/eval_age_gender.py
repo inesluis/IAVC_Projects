@@ -1,4 +1,4 @@
-# Avaliação do Módulo 4a — idade aparente + rótulo de género definido pelo dataset
+# Module 4a evaluation — apparent age + dataset-defined gender label
 import argparse
 import json
 import platform
@@ -6,10 +6,9 @@ import re
 import sys
 import time
 from pathlib import Path
-
 import cv2
 import matplotlib
-matplotlib.use("Agg")  # sem janela: só gravar figuras
+matplotlib.use("Agg")  # no display: save figures only
 import matplotlib.pyplot as plt
 import numpy as np
 import onnxruntime as ort
@@ -25,7 +24,7 @@ MODELS = ROOT / "models" / "buffalo_l"
 CROPS = ROOT / "data" / "crops112"
 MT_MODEL = ROOT / "models" / "attributes" / "multitask.onnx"
 MT_CONFIG = ROOT / "results" / "multitask" / "config.json"
-# Descodificação da saída da idade do multitask (igual ao train_multitask.py).
+# Multitask age output decoding (same as train_multitask.py).
 MT_N_DEC = 8
 MT_AGE_SCALE = 100.0
 MT_AGE_MIN, MT_AGE_MAX = 0.0, 120.0
@@ -39,35 +38,32 @@ AGE_LABELS = ["0-9", "10-19", "20-29", "30-39", "40-49", "50-59", "60-69", "70+"
 UTK_RE = re.compile(r"^(\d+)_([01])_([0-4])_\d+\.jpg\.chip\.jpg$")
 FGNET_RE = re.compile(r"^(\d{3})[Aa](\d{2})[a-zA-Z]?\.jpg$", re.IGNORECASE)
 
-
 # ---------------------------------------------------------------------------
-# Leitura dos datasets
+# Dataset loading
 # ---------------------------------------------------------------------------
 
-# Lê BGR uint8 de um caminho com caracteres não-ASCII.
+# Read BGR uint8 from a path with non-ASCII characters.
 def read_image(path):
     data = np.fromfile(str(path), np.uint8)
     if data.size == 0:
         return None
     return cv2.imdecode(data, cv2.IMREAD_COLOR)
 
-
-# Rótulos a partir do nome: [idade]_[género]_[etnia]_[data].jpg.chip.jpg.
-# Devolve (tabela válida, lista de ficheiros com nome malformado).
+# Labels from filename: [age]_[gender]_[ethnicity]_[date].jpg.chip.jpg.
+# Returns (valid table, list of malformed filenames).
 def load_utkface(folder):
     rows, bad = [], []
     for p in sorted(folder.iterdir()):
         m = UTK_RE.match(p.name)
         if not m:
-            bad.append(p.name)          # ex.: falta a etnia ou espaço no nome
+            bad.append(p.name)          # e.g.: missing ethnicity or space in name
             continue
         rows.append({"file": p.name, "age": int(m[1]),
                      "gender_true": GENDER_NAMES[int(m[2])],
                      "ethnicity": ETHNICITY_NAMES[int(m[3])]})
     return pd.DataFrame(rows), bad
 
-
-# FG-NET: nome [pessoa]A[idade][sufixo opcional].JPG. Sem género/etnia.
+# FG-NET: filename [person]A[age][optional suffix].JPG. No gender/ethnicity.
 def load_fgnet(folder):
     rows, bad = [], []
     for p in sorted((folder / "images").iterdir()):
@@ -78,10 +74,8 @@ def load_fgnet(folder):
         rows.append({"file": "images/" + p.name, "age": int(m[2]), "subject": m[1]})
     return pd.DataFrame(rows), bad
 
-
 def age_group(ages):
     return pd.cut(pd.Series(ages), bins=AGE_BINS, labels=AGE_LABELS, right=False)
-
 
 def make_split(df, split_file, seed):
     strat = age_group(df["age"]).astype(str) + "_" + df["gender_true"]
@@ -99,10 +93,9 @@ def make_split(df, split_file, seed):
     print(f"[split] criado (seed={seed}): {split_file.relative_to(ROOT)}")
     return split
 
-
-# Split fixo 70/15/15 estratificado por grupo etário × género.
-# Criado uma vez e guardado; execuções seguintes reutilizam-no, para que um
-# eventual fine-tuning use exatamente as mesmas partições (sem fuga).
+# Fixed 70/15/15 split stratified by age group × gender.
+# Created once and saved; subsequent runs reuse it, so that any
+# fine-tuning uses the exact same partitions (no leakage).
 def get_split(df, split_file, seed):
     if split_file.exists():
         split = pd.read_csv(split_file)
@@ -111,17 +104,15 @@ def get_split(df, split_file, seed):
         split = make_split(df, split_file, seed)
     return df.merge(split, on="file", how="left")
 
-
 def softmax_row(z):
     z = z - z.max()
     return np.exp(z) / np.exp(z).sum()
 
-
 # ---------------------------------------------------------------------------
-# Modelo: SCRFD (deteção) + genderage (idade/género)
+# Model: SCRFD (detection) + genderage (age/gender)
 # ---------------------------------------------------------------------------
 
-# Deteção + recorte 96×96 + genderage, como no InsightFace.
+# Detection + 96×96 crop + genderage, as in InsightFace.
 class GenderAgePipeline:
 
     def __init__(self, det_size=320, det_thresh=0.3, pad_frac=0.10):
@@ -141,7 +132,7 @@ class GenderAgePipeline:
         self.pad_frac = pad_frac
         self.in_size = self.ga.input_size[0]     # 96
 
-    # Recorte centrado na bbox, lado = 1,5 × max(w, h) (InsightFace).
+    # Crop centred on bbox, side = 1.5 × max(w, h) (InsightFace).
     def crop(self, img, bbox):
         from insightface.utils import face_align
         x1, y1, x2, y2 = bbox[:4]
@@ -184,9 +175,8 @@ class GenderAgePipeline:
                 "gender_conf": float(prob[g]),
                 "t_det_ms": t_det, "t_ga_ms": t_ga}
 
-
-# Modelo multi-tarefa próprio (models/attributes/multitask.onnx) sobre um
-# recorte 112 no template do AffectNet (já feito pelo prepare_crops.py).
+# Own multitask model (models/attributes/multitask.onnx) on a
+# 112 crop in AffectNet template (already prepared by prepare_crops.py).
 class MultiTaskPipeline:
 
     def __init__(self, model_path=MT_MODEL, config_path=MT_CONFIG):
@@ -223,9 +213,8 @@ class MultiTaskPipeline:
                 "gender_pred": GENDER_NAMES[g], "gender_conf": float(prob[g]),
                 "t_model_ms": t_model}
 
-
 # ---------------------------------------------------------------------------
-# Métricas
+# Metrics
 # ---------------------------------------------------------------------------
 
 def age_metrics(true, pred):
@@ -234,11 +223,10 @@ def age_metrics(true, pred):
     return {"n": int(len(true)),
             "MAE": float(np.abs(err).mean()),
             "RMSE": float(np.sqrt((err ** 2).mean())),
-            "bias": float(err.mean()),          # > 0: o modelo sobrestima
+            "bias": float(err.mean()),          # > 0: model overestimates
             "within_5y": float((np.abs(err) <= 5).mean()),
             "within_10y": float((np.abs(err) <= 10).mean()),
             "decade_acc": float(same_decade.mean())}
-
 
 def age_by_group(d, extra=None):
     keys = ["age_group"]
@@ -255,7 +243,6 @@ def age_by_group(d, extra=None):
         rows.append(row)
     return pd.DataFrame(rows)
 
-
 def gender_metrics(d):
     y = d["gender_true"]
     p = d["gender_pred"]
@@ -271,9 +258,8 @@ def gender_metrics(d):
         result[c + "_support"] = float(rep[c]["support"])
     return result
 
-
-# Para cada limiar t: fração de caras com confiança ≥ t (cobertura) e
-# métricas de género nesse subconjunto. As restantes seriam 'incertas'.
+# For each threshold t: fraction of faces with confidence ≥ t (coverage) and
+# gender metrics on that subset. The rest would be marked 'uncertain'.
 def coverage_curve(d):
     rows = []
     for t in np.round(np.arange(0.50, 1.0, 0.025), 3):
@@ -286,8 +272,7 @@ def coverage_curve(d):
                          keep["gender_true"], keep["gender_pred"]))})
     return pd.DataFrame(rows)
 
-
-# --- Só multitask: intervalo de incerteza da idade, limiares, comparação ----
+# --- Multitask only: age uncertainty interval, thresholds, comparison ----
 
 def interval_metrics(d):
     inside = (d["age"] >= d["age_lo"]) & (d["age"] <= d["age_hi"])
@@ -295,7 +280,6 @@ def interval_metrics(d):
             "mean_width": float(d["age_width"].mean()),
             "median_width": float(d["age_width"].median()),
             "sigma_mean": float(d["age_sigma"].mean())}
-
 
 def interval_by(d, key):
     rows = []
@@ -305,13 +289,11 @@ def interval_by(d, key):
         rows.append(row)
     return pd.DataFrame(rows)
 
-
 def age_mae(d):
     return float((d["age_pred"] - d["age"]).abs().mean())
 
-
-# Para cada largura máxima W: fração de caras com intervalo ≤ W (a idade
-# é mostrada; as restantes ficam "incertas") e métricas nesse subconjunto.
+# For each max width W: fraction of faces with interval ≤ W (age is shown;
+# the rest are marked "uncertain") and metrics on that subset.
 def width_curve(d):
     rows = []
     for w in np.arange(5.0, 45.01, 2.5):
@@ -323,7 +305,6 @@ def width_curve(d):
                      "MAE_kept": age_mae(keep),
                      "interval_coverage_kept": interval_metrics(keep)["coverage"]})
     return pd.DataFrame(rows)
-
 
 def at_thresholds(d, gender_t, max_w, has_gender):
     out = {}
@@ -352,12 +333,10 @@ def at_thresholds(d, gender_t, max_w, has_gender):
                        "a expressão, laplacian_var < 50 e aligned=False")
     return out
 
-
 def comparison_row(rows, name, b, m):
     if b is not None and m is not None:
         rows.append({"metric": name, "genderage_baseline": b, "multitask": m,
                      "diff_multitask_minus_baseline": m - b})
-
 
 def comparison_vs_baseline(base, mt):
     rows = []
@@ -377,9 +356,8 @@ def comparison_vs_baseline(base, mt):
                            be["gender_balanced_accuracy"], me["gender_balanced_accuracy"])
     return pd.DataFrame(rows)
 
-
 # ---------------------------------------------------------------------------
-# Figuras
+# Figures
 # ---------------------------------------------------------------------------
 
 def save_fig(fig, path):
@@ -387,15 +365,13 @@ def save_fig(fig, path):
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
-
-# Escreve 'valor\nn=…' por cima de cada barra.
+# Write 'value\nn=…' above each bar.
 def bar_labels(ax, values, counts, fmt):
     values = list(values)
     counts = list(counts)
     for i in range(len(values)):
         ax.text(i, values[i], format(values[i], fmt) + f"\nn={counts[i]}",
                 ha="center", va="bottom", fontsize=7)
-
 
 def plot_age_groups(g, path, title):
     fig, ax = plt.subplots(figsize=(7, 3.5))
@@ -405,7 +381,6 @@ def plot_age_groups(g, path, title):
     ax.set_ylim(0, g["MAE"].max() * 1.3)
     save_fig(fig, path)
 
-
 def plot_scatter(d, path, title):
     fig, ax = plt.subplots(figsize=(4.5, 4.5))
     ax.scatter(d["age"], d["age_pred"], s=4, alpha=0.3)
@@ -414,7 +389,6 @@ def plot_scatter(d, path, title):
     ax.set(xlim=(0, lim), ylim=(0, lim), xlabel="Idade anotada",
            ylabel="Idade aparente prevista", title=title)
     save_fig(fig, path)
-
 
 def draw_matrix_2x2(ax, m, fmt, title):
     ax.imshow(m, cmap="Blues")
@@ -428,7 +402,6 @@ def draw_matrix_2x2(ax, m, fmt, title):
     ax.set(xticks=[0, 1], yticks=[0, 1], xticklabels=GENDER_NAMES,
            yticklabels=GENDER_NAMES, xlabel="Previsto", ylabel="Anotado", title=title)
 
-
 def plot_confusion(d, path):
     cm = confusion_matrix(d["gender_true"], d["gender_pred"], labels=GENDER_NAMES)
     cmn = cm / cm.sum(axis=1, keepdims=True)
@@ -437,7 +410,6 @@ def plot_confusion(d, path):
     draw_matrix_2x2(axes[1], cmn, ".2f", "Normalizada por linha")
     fig.suptitle("Rótulo de género definido pelo dataset (UTKFace)")
     save_fig(fig, path)
-
 
 def plot_ethnicity(e, path):
     fig, axes = plt.subplots(1, 2, figsize=(9, 3.5))
@@ -450,7 +422,6 @@ def plot_ethnicity(e, path):
     bar_labels(axes[1], e["gender_balanced_accuracy"], e["n"], ".2f")
     save_fig(fig, path)
 
-
 def plot_coverage(c, path):
     fig, ax = plt.subplots(figsize=(5.5, 3.5))
     ax.plot(c["threshold"], c["accuracy"], "o-", ms=3, label="Accuracy (retidas)")
@@ -462,7 +433,6 @@ def plot_coverage(c, path):
     ax.legend(fontsize=8)
     ax.grid(alpha=0.3)
     save_fig(fig, path)
-
 
 def plot_interval(g, target, path, title):
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.5))
@@ -478,7 +448,6 @@ def plot_interval(g, target, path, title):
                 title="Largura do intervalo")
     fig.suptitle(title)
     save_fig(fig, path)
-
 
 def plot_width_curve(c, path):
     fig, ax = plt.subplots(figsize=(5.5, 3.5))
@@ -497,14 +466,12 @@ def plot_width_curve(c, path):
     ax.grid(alpha=0.3)
     save_fig(fig, path)
 
-
 def worst_errors(d, k):
     d = d.copy()
     d["abs_err"] = (d["age_pred"] - d["age"]).abs()
     return d.nlargest(k, "abs_err")
 
-
-# image_path(file) → caminho da imagem que o modelo viu.
+# image_path(file) → path to the image the model saw.
 def plot_worst(d, args, path, k=16):
     worst = worst_errors(d, k)
     cols = 8
@@ -522,9 +489,8 @@ def plot_worst(d, args, path, k=16):
     fig.suptitle("Piores erros de idade aparente", fontsize=9)
     save_fig(fig, path)
 
-
 # ---------------------------------------------------------------------------
-# Programa principal
+# Main
 # ---------------------------------------------------------------------------
 
 def parse_args():
@@ -554,23 +520,19 @@ def parse_args():
     args.is_mt = args.model == "multitask"
     return args
 
-
 def data_dir(args):
     if args.is_utk:
         return ROOT / "data" / "UTKFace"
     return ROOT / "data" / "FGNET"
 
-
-# Caminho da imagem que o modelo vê: o recorte 112 (multitask) ou a
-# imagem original (genderage).
+# Path to the image the model sees: the 112 crop (multitask) or the original image (genderage).
 def image_path(f, args):
     if args.is_mt:
-        # Recortes 112 (template AffectNet) do prepare_crops.py; sem deteção aqui.
+        # 112 crops (AffectNet template) from prepare_crops.py; no detection here.
         if args.is_utk:
             return CROPS / "utkface" / Path(f).name
         return CROPS / "fgnet" / Path(f).name
     return data_dir(args) / f
-
 
 def output_dir(args):
     if args.out:
@@ -587,12 +549,10 @@ def output_dir(args):
         return ROOT / "results/age_gender"
     return ROOT / "results/age_gender_fgnet"
 
-
 def split_name(args):
     if args.is_utk:
         return args.split
     return "all"
-
 
 def load_data(args):
     # 1. Dados ---------------------------------------------------------------
@@ -610,8 +570,7 @@ def load_data(args):
           f"{len(df)} imagens ({len(bad)} nomes malformados ignorados)")
     return df, bad
 
-
-# det_score de cada recorte (manifest do prepare_crops.py).
+# det_score of each crop (manifest from prepare_crops.py).
 def manifest_det_scores(args):
     if args.is_utk:
         name = "utkface"
@@ -624,9 +583,8 @@ def manifest_det_scores(args):
         scores[dst.split("/")[-1]] = score
     return scores
 
-
 def run_inference(df, pipe, args):
-    # 2. Inferência ----------------------------------------------------------
+    # 2. Inference -----------------------------------------------------------
     det_scores = {}
     if args.is_mt:
         det_scores = manifest_det_scores(args)
@@ -647,7 +605,6 @@ def run_inference(df, pipe, args):
     res["age_group"] = age_group(res["age"]).values
     return res
 
-
 def age_section(d, out, ds_name):
     # 3. Idade ---------------------------------------------------------------
     age_all = age_metrics(d["age"].to_numpy(), d["age_pred"].to_numpy())
@@ -658,7 +615,6 @@ def age_section(d, out, ds_name):
                     f"MAE da idade aparente por grupo ({ds_name})")
     plot_scatter(d, out / "age_scatter.png", f"Idade aparente ({ds_name})")
     return age_all
-
 
 def ethnicity_table(d):
     rows = []
@@ -678,15 +634,13 @@ def ethnicity_table(d):
         rows.append(row)
     return pd.DataFrame(rows)
 
-
-# {valor da coluna key: {coluna: valor}} para as colunas pedidas.
+# {value of key column: {column: value}} for the requested columns.
 def table_to_dict(table, key, columns):
     small = table.set_index(key)[columns]
     return small.to_dict(orient="index")
 
-
 def gender_section(d, out, summary):
-    # 4. Género, demografia e confiança (só UTKFace) --------------------------
+    # 4. Gender, demographics and confidence (UTKFace only) ------------------
     summary["gender"] = gender_metrics(d)
     rep = classification_report(d["gender_true"], d["gender_pred"],
                                 labels=GENDER_NAMES, output_dict=True,
@@ -706,9 +660,8 @@ def gender_section(d, out, summary):
     cov.to_csv(out / "gender_coverage.csv", index=False)
     plot_coverage(cov, out / "gender_coverage.png")
 
-
 def interval_section(d, out, pipe, args, ds_name, summary):
-    # 4b. Intervalo de incerteza da idade e limiares (só multitask) -----------
+    # 4b. Age uncertainty interval and thresholds (multitask only) -----------
     iv = interval_metrics(d)
     ivg = interval_by(d, "age_group")
     first = {"age_group": "all"}
@@ -733,9 +686,8 @@ def interval_section(d, out, pipe, args, ds_name, summary):
     if thr:
         summary["at_thresholds"] = thr
 
-
 def baseline_section(d, out, args, summary):
-    # Comparação com o baseline (mesmo dataset e partição).
+    # Comparison with baseline (same dataset and split).
     if args.is_utk:
         base_file = ROOT / "results/age_gender/summary.json"
     else:
@@ -753,7 +705,6 @@ def baseline_section(d, out, args, summary):
         "baseline_summary": str(base_file.relative_to(ROOT)),
         "n_baseline": base.get("n_detected"), "n_multitask": len(d)}
 
-
 def failures_section(res, d, out, args):
     # 5. Falhas ---------------------------------------------------------------
     missed = res[~res["detected"]].copy()
@@ -768,7 +719,6 @@ def failures_section(res, d, out, args):
             cols.append(c)
     fails[cols].to_csv(out / "failures.csv", index=False)
     plot_worst(d, args, out / "worst_examples.png")
-
 
 def timing_section(res, d, pipe, args, out, summary):
     # 6. Tempos e hardware ----------------------------------------------------
@@ -801,7 +751,6 @@ def timing_section(res, d, pipe, args, out, summary):
     (out / "timing.json").write_text(json.dumps(timing, indent=2), encoding="utf-8")
     return timing
 
-
 def print_summary(summary, timing, args, out):
     # 7. Resumo no terminal ---------------------------------------------------
     a = summary["age"]
@@ -829,17 +778,16 @@ def print_summary(summary, timing, args, out):
         print(f"Tempo genderage {timing['genderage_ms_mean']:.2f} ms/cara (CPU)")
     print(f"Resultados em {out.relative_to(ROOT)}")
 
-
 def main():
     args = parse_args()
-    # σ, → na consola do Windows
+    # σ, → stdout encoding for Windows console
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
     out = output_dir(args)
     out.mkdir(parents=True, exist_ok=True)
     if args.is_mt and args.is_utk and args.split in ["train", "all"]:
-        print("⚠️  o multitask foi treinado no UTKFace train: estes números são otimistas.")
+        print("O multitask foi treinado no UTKFace train: estes números são otimistas.")
 
     df, bad = load_data(args)
     if args.is_mt:
@@ -876,7 +824,6 @@ def main():
     (out / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False),
                                       encoding="utf-8")
     print_summary(summary, timing, args, out)
-
 
 if __name__ == "__main__":
     main()

@@ -1,16 +1,12 @@
 # calibrate_threshold.py — Identity threshold calibration
 # Finds the optimal cosine similarity threshold from eval_identity.py results.
 from __future__ import annotations
-
 import argparse
 import json
 from pathlib import Path
-
 import numpy as np
 
-
 _DEFAULT_RESULTS = Path("results/identity_eval.json")
-
 
 # Threshold where |FAR - FRR| is minimised (Equal Error Rate).
 def _eer_threshold(results: list[dict]) -> dict:
@@ -26,12 +22,10 @@ def _eer_threshold(results: list[dict]) -> dict:
         "eer":       float((fars[idx] + frrs[idx]) / 2),
     }
 
-
 def _best_rank1(results: list[dict]) -> dict:
     r1s  = [r["rank1"]     for r in results]
     best = max(results, key=lambda r: r["rank1"])
     return best
-
 
 def _best_f1(results: list[dict]) -> dict:
     best = None
@@ -43,7 +37,6 @@ def _best_f1(results: list[dict]) -> dict:
             best_f1 = f1
             best = {**r, "f1": round(f1, 4)}
     return best or {}
-
 
 def print_report(results: list[dict]) -> None:
     print("\n=== Threshold Calibration Report ===\n")
@@ -70,7 +63,6 @@ def print_report(results: list[dict]) -> None:
     print(f"  For stricter security (lower FAR): raise threshold above {eer['threshold']:.3f}")
     print(f"  For higher recall (lower FRR): lower threshold below {eer['threshold']:.3f}")
 
-
 def _parse() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Identity threshold calibration")
     p.add_argument("--results", default=str(_DEFAULT_RESULTS),
@@ -80,7 +72,6 @@ def _parse() -> argparse.Namespace:
     p.add_argument("--data", default="data/identity_eval")
     p.add_argument("--cpu", action="store_true")
     return p.parse_args()
-
 
 def main() -> None:
     args = _parse()
@@ -124,7 +115,6 @@ def main() -> None:
     out_path = Path("results/threshold_calibration.json")
     out_path.write_text(json.dumps(out, indent=2), encoding="utf-8")
     print(f"\nCalibration saved: {out_path}")
-
 
 if __name__ == "__main__":
     main()

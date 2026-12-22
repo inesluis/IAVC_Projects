@@ -1,0 +1,8 @@
+# ByteTrack on rotated boxes (association by rotated IoU)
+track_high_thresh: 0.25   # first association round
+track_low_thresh: 0.1     # second round: recovers weak detections of existing tracks
+new_track_thresh: 0.4     # minimum score to start a new ID
+match_thresh: 0.9         # maximum association cost (1 - IoU, fused with score)
+fuse_score: true
+lost_seconds: 1.5         # how long a hidden vehicle keeps its ID; converted to frames with the video fps
+box_scale: 1.6            # boxes enlarged only while matching (Buffered IoU): fast vehicles overlap again between frames

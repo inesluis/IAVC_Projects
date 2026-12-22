@@ -1,0 +1,12 @@
+# Pre-trained on DOTA (aerial images), oriented boxes. No fine-tuning.
+model: weights/yolo26m-obb.pt
+conf: 0.05        # keep weak boxes: ByteTrack uses them, and mAP needs the full P-R curve
+iou: 0.5          # NMS across classes, otherwise one car can appear as small AND large
+imgsz: 1024
+# Close-up footage: vehicles are larger than in DOTA, a smaller input brings them back to scale
+imgsz_per_video:
+  video_001: 320
+  video_008: 448
+  video_009: 256
+  video_011: 384
+  video_012: 192

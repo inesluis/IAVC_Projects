@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
-from eval_perception import evaluate, iou_matrix  # noqa: E402
+from eval_perception import evaluate, iou_matrix, tracking_metrics  # noqa: E402
 
 
 def test_rotated_iou():
@@ -23,3 +23,14 @@ def test_counts():
     r = evaluate(gt, pred, conf=0.25)
     assert (r["TP"], r["FP"], r["FN"]) == (1, 2, 3)
     np.testing.assert_allclose(r["AP50"], 0.25 * 1 + 0.25 * 0.5)
+
+
+def test_id_switch():
+    gt = np.array([[f, 1, 50 + f, 50, 40, 20, 0] for f in range(1, 11)], float)
+    perfect = tracking_metrics(gt, gt)
+    assert perfect["HOTA"] == perfect["IDF1"] == perfect["MOTA"] == 1 and perfect["IDSW"] == 0
+    broken = gt.copy()
+    broken[5:, 1] = 2  # the same vehicle gets a second ID halfway
+    r = tracking_metrics(gt, broken)
+    assert (r["IDSW"], r["IDF1"], r["pred_ids"]) == (1, 0.5, 2)
+    np.testing.assert_allclose(r["MOTA"], 0.9)

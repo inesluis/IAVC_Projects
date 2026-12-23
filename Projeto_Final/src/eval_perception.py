@@ -1,10 +1,10 @@
-"""Detection quality against the corrected ground truth, with rotated-box IoU.
+"""Detection and tracking quality against the corrected ground truth, with rotated-box IoU.
 
 Run from the project root:
     python src/eval_perception.py video_005 [more videos]
 
 Evaluates detections (score >= --conf) and tracker output on the frames of configs/gt_clips.yaml.
-Writes results/detection.csv
+Writes results/detection.csv and results/tracking.csv (TrackEval metrics, IoU >= 0.5 except HOTA, which averages 0.05-0.95)
 """
 import argparse
 import csv
@@ -13,6 +13,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import yaml
+from trackeval.metrics import CLEAR, HOTA, Identity
 
 IOUS = np.arange(0.5, 1.0, 0.05).round(2)
 
@@ -67,26 +68,51 @@ def evaluate(gt, pred, conf):
             "AP50": aps[0], "AP50_95": float(np.mean(aps))}
 
 
+def tracking_metrics(gt, pred):
+    """gt and pred rows: frame, id, 5 box values."""
+    frames = np.unique(np.r_[gt[:, 0], pred[:, 0]])
+    gt_ids, pred_ids = (np.unique(x[:, 1], return_inverse=True)[1] for x in (gt, pred))
+    data = {"num_timesteps": len(frames), "num_gt_dets": len(gt), "num_tracker_dets": len(pred),
+            "num_gt_ids": len(set(gt_ids)), "num_tracker_ids": len(set(pred_ids)),
+            "gt_ids": [gt_ids[gt[:, 0] == f] for f in frames],
+            "tracker_ids": [pred_ids[pred[:, 0] == f] for f in frames],
+            "similarity_scores": [iou_matrix(pred[pred[:, 0] == f, 2:7], gt[gt[:, 0] == f, 2:7]).T for f in frames]}
+    quiet = {"PRINT_CONFIG": False}
+    hota, clear, ident = HOTA().eval_sequence(data), CLEAR(quiet).eval_sequence(data), Identity(quiet).eval_sequence(data)
+    return {**{k: float(np.mean(hota[k])) for k in ("HOTA", "DetA", "AssA")},
+            "MOTA": float(clear["MOTA"]), "IDF1": float(ident["IDF1"]),
+            **{k: int(clear[k]) for k in ("IDSW", "Frag", "MT", "PT", "ML")},
+            "gt_ids": data["num_gt_ids"], "pred_ids": data["num_tracker_ids"]}
+
+
+def write_csv(path, rows):
+    rows = [{k: round(v, 4) if isinstance(v, float) else v for k, v in r.items()} for r in rows]
+    print(*rows, sep="\n")
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, rows[0])
+        w.writeheader()
+        w.writerows(rows)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("videos", nargs="+")
     ap.add_argument("--conf", type=float, default=0.25)
     args = ap.parse_args()
     clips = yaml.safe_load(Path("configs/gt_clips.yaml").read_text(encoding="utf-8"))
-    results = []
+    detection, tracking = [], []
     for name in args.videos:
         first, last = clips[name]["start"], clips[name]["start"] + clips[name]["frames"] - 1
-        gt = np.loadtxt(f"gt/{name}/gt_obb.csv", delimiter=",", skiprows=1)[:, [0, 2, 3, 4, 5, 6]]
+        gt = np.loadtxt(f"gt/{name}/gt_obb.csv", delimiter=",", skiprows=1)
         for source, cols, conf in (("detections", [0, 1, 2, 3, 4, 5, 6], args.conf), ("tracks", [0, 2, 3, 4, 5, 6, 7], 0)):
             pred = np.loadtxt(f"outputs/{name}/{source}_obb.csv", delimiter=",", skiprows=1)[:, cols]
             pred = pred[(pred[:, 0] >= first) & (pred[:, 0] <= last)]
-            r = {"video": name, "source": source, "conf": conf, **evaluate(gt, pred, conf)}
-            results.append({k: round(v, 4) if isinstance(v, float) else v for k, v in r.items()})
-            print(results[-1])
-    with open("results/detection.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, results[0])
-        w.writeheader()
-        w.writerows(results)
+            detection.append({"video": name, "source": source, "conf": conf, **evaluate(gt[:, [0, 2, 3, 4, 5, 6]], pred, conf)})
+        tracks = np.loadtxt(f"outputs/{name}/tracks_obb.csv", delimiter=",", skiprows=1)[:, :7]
+        tracks = tracks[(tracks[:, 0] >= first) & (tracks[:, 0] <= last)]
+        tracking.append({"video": name, **tracking_metrics(gt, tracks)})
+    write_csv("results/detection.csv", detection)
+    write_csv("results/tracking.csv", tracking)
 
 
 if __name__ == "__main__":

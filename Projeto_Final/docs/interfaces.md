@@ -28,6 +28,14 @@ O Membro B pode ignorá-los. Têm as mesmas linhas, pela mesma ordem, que o fich
 
 `angle` em radianos, no sentido dos ponteiros do relógio, do eixo x para o lado `w`. Indica a orientação do veículo, não o sentido da marcha.
 
+### Ground truth de perceção
+Excertos definidos em `configs/gt_clips.yaml`. O `frame` é sempre o do **vídeo original**, não o do excerto.
+
+| Ficheiro | Cabeçalho | Colunas |
+|---|---|---|
+| `gt/<video>/gt.txt` (MOTChallenge) | não | `frame, id, bb_left, bb_top, bb_width, bb_height, 1, 1, 1` |
+| `gt/<video>/gt_obb.csv` | sim | `frame, id, cx, cy, w, h, angle` |
+
 ## Membro B (cena e análise)
 | Ficheiro | Conteúdo |
 |---|---|

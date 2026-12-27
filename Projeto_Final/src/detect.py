@@ -13,13 +13,11 @@ import csv
 import json
 import time
 from pathlib import Path
-
 import cv2
 import yaml
 from ultralytics import YOLO
 
 CLASS_IDS = {"small vehicle": 0, "large vehicle": 1}
-
 
 def detect(video, model, cfg, out_dir, max_frames=None):
     video = Path(video)
@@ -64,7 +62,6 @@ def detect(video, model, cfg, out_dir, max_frames=None):
     meta_path.write_text(json.dumps(meta, indent=2))
     return meta
 
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("videos", nargs="+")
@@ -82,7 +79,6 @@ def main():
             print(f"{video}: cached", flush=True)
             continue
         print(detect(video, model, cfg, out_dir, args.max_frames), flush=True)
-
 
 if __name__ == "__main__":
     main()

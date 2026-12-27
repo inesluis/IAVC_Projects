@@ -1,0 +1,13 @@
+# Fine-tuning on Colab: yolo train cfg=train.yaml (run from the unpacked data/finetune folder)
+task: obb
+model: yolo26m-obb.pt
+data: data.yaml
+imgsz: 1024
+epochs: 60
+patience: 15      # stop when validation has not improved for 15 epochs
+batch: 8          # use 4 if the GPU runs out of memory
+seed: 0
+cache: ram
+# Seen from above a vehicle can point anywhere, so every rotation and flip is a valid example
+degrees: 180
+flipud: 0.5

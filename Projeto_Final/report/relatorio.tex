@@ -1,0 +1,576 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[portuguese]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{siunitx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{tabularx}
+
+% ---------- cores ----------
+\definecolor{destaque}{HTML}{1F4E79}
+\definecolor{cinzanota}{HTML}{F2F2F2}
+\definecolor{verdeq}{HTML}{E8F5E9}
+\captionsetup{font=small,labelfont=bf,skip=3pt}
+\setlength{\textfloatsep}{8pt plus 2pt minus 4pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{0.95}
+\setlist{itemsep=2pt,topsep=4pt}
+
+% ---------- cabeçalho ----------
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Relatório do Projeto Final --- IAVC}
+\fancyhead[R]{\small 2026/2027}
+\fancyfoot[C]{\thepage}
+\setlength{\headheight}{14pt}
+
+% ---------- caixa por preencher ----------
+\newcommand{\nota}[1]{\par\medskip\noindent\colorbox{cinzanota}{\parbox{\dimexpr\linewidth-2\fboxsep}{%
+  \small\textbf{[Por preencher.]} #1}}\par\medskip}
+
+% ---------- figura com fallback ----------
+\newcommand{\figura}[2][\linewidth]{%
+  \IfFileExists{#2}{\includegraphics[width=#1]{#2}}{%
+    \fbox{\parbox[c][3cm][c]{\dimexpr#1-2\fboxsep-2\fboxrule}{\centering\footnotesize\texttt{\detokenize{#2}}}}}}
+
+\begin{document}
+
+% ============================================================================
+%  CAPA
+% ============================================================================
+\begin{titlepage}
+\centering
+{\large\textsc{Universidade de Coimbra}}\\[2pt]
+{\small Faculdade de Ciências e Tecnologia}\\[2pt]
+{\small Departamento de Engenharia Eletrotécnica e de Computadores}
+
+\vspace{1.4cm}
+\IfFileExists{uc_logo.png}{\includegraphics[height=3.6cm]{uc_logo.png}}{\vspace{3.6cm}}
+\vspace{1.4cm}
+
+{\color{destaque}\rule{\linewidth}{1.2pt}}\\[14pt]
+{\Large\textbf{Projeto Final --- Assignment \#4}}\\[10pt]
+{\LARGE\bfseries\color{destaque} Análise de Tráfego em Rotundas\\[4pt] a partir de Vídeo de Drone}\\[10pt]
+{\large\itshape Traffic Analytics from Drone Footage of a Roundabout}\\[10pt]
+{\color{destaque}\rule{\linewidth}{1.2pt}}
+
+\vspace{1.3cm}
+{\large Inteligência Artificial para Visão por Computador}\\[4pt]
+{\normalsize Mestrado em Inteligência Artificial e Ciência de Dados}
+
+\vspace{1.5cm}
+\begin{tabular}{l@{\hspace{1.2cm}}l}
+\textbf{Carolina Isabel Mendes Gonçalves} & 2022221124\\[6pt]
+\textbf{Inês Brandão Luís}                & 2022217106\\
+\end{tabular}
+
+\vspace{1.5cm}
+{\small Coimbra, janeiro de 2027}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{Introdução}
+% ============================================================================
+
+O objetivo deste projeto é extrair estatísticas de tráfego de vídeos de rotundas captados por drone:
+veículos que entram e saem por cada acesso, trajetórias e tempos de percurso, e tempo médio de espera à entrada.
+Qualquer erro na deteção ou na identidade dos veículos propaga-se a estas contagens, pelo que o trabalho dá
+especial atenção à qualidade da perceção e à sua medição.
+
+O sistema segue o paradigma \emph{tracking-by-detection}: um detetor de caixas orientadas (OBB) localiza os
+veículos em cada \emph{frame} e um \emph{tracker} atribui-lhes identidades persistentes.
+Integrou-se um detetor pré-treinado em imagens aéreas, mediu-se o seu desempenho em excertos anotados e só depois
+se decidiu onde o treino adicional se justifica.
+Em três cenas diurnas, o sistema atinge IDF1 entre 0,91 e 0,99. Em vídeo noturno e em planos muito próximos,
+o detetor pré-treinado falha. Após \emph{fine-tuning} com excertos dessas cenas (§\,\ref{sec:finetuning}), o \emph{recall} do detetor no teste sobe de 0,02 para 0,99 no vídeo noturno e de 0,36 para 0,99 no plano próximo.
+
+\nota{Acrescentar um a dois períodos com os resultados das contagens e dos tempos (Inês).}
+
+% ============================================================================
+\section{Trabalho Relacionado}
+% ============================================================================
+
+O VisDrone~\cite{visdrone} é a referência para deteção e \emph{tracking} em imagens de drone. Os desafios principais centram-se em objetos pequenos, cenas densas, obstruções e movimento da câmara, que são em parte os deste projeto.
+
+Os métodos de \emph{multi-object tracking} considerados dividem-se em duas famílias.
+No \emph{tracking-by-detection}, a associação é um passo separado da deteção. O DeepSORT~\cite{deepsort} combina um
+filtro de Kalman com um descritor de aparência. O ByteTrack~\cite{bytetrack} usa apenas o movimento, mas associa
+também as deteções de baixa confiança, que recuperam veículos parcialmente ocultos ou mal iluminados.
+Nos métodos conjuntos, como o FairMOT~\cite{fairmot} e o YOLO11-JDE~\cite{yolojde}, uma única rede produz as
+deteções e os descritores de aparência.
+
+Escolheu-se o ByteTrack por três razões: é modular, o que permite melhorar o detetor sem alterar o \emph{tracker}. Não há exigência de um treino de um modelo de aparência e, vistos de cima, os veículos são pequenos e semelhantes entre si, o
+que torna a aparência menos relevante. Este último ponto é um argumento de projeto, que não foi testado experimentalmente.
+
+% ============================================================================
+\section{Arquitetura do Sistema}
+% ============================================================================
+
+O sistema é uma sequência de módulos que comunicam por ficheiros (Tabela~\ref{tab:modulos}). A deteção, o passo mais
+lento, corre uma só vez por vídeo e fica guardada, o que permite repetir o \emph{tracking} e as estatísticas em segundos.
+Os \emph{tracks} seguem o formato MOTChallenge, com caixas direitas. As caixas orientadas são guardadas em ficheiros
+paralelos, com o ângulo.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Módulos do sistema.}
+\label{tab:modulos}
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+\toprule
+\textbf{Módulo} & \textbf{Método} & \textbf{Saída} \\
+\midrule
+Deteção (\texttt{detect.py}) & YOLO26m-OBB, pré-treinado no DOTA & \texttt{detections.csv}, \texttt{detections\_obb.csv} \\
+\emph{Tracking} (\texttt{track.py}) & ByteTrack com IoU orientado & \texttt{tracks.txt}, \texttt{tracks\_obb.csv} \\
+Cena, acessos e estatísticas & [Por preencher --- Inês] & [Por preencher] \\
+Anotação (\texttt{cvat\_tool.py}) & Exportação e importação CVAT & \texttt{gt.txt}, \texttt{gt\_obb.csv} \\
+Avaliação (\texttt{eval\_perception.py}) & AP com IoU orientado; TrackEval & \texttt{detection.csv}, \texttt{tracking.csv} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%A implementação usa Python 3.11, PyTorch 2.14 e Ultralytics 8.4. Numa GPU NVIDIA RTX~3050 de 4\,GB, a deteção processa entre 10 e 45 \emph{frames} por segundo, consoante a resolução do vídeo e a da rede.
+
+% ============================================================================
+\section{Dados e Configuração da Cena}
+% ============================================================================
+
+Foram fornecidos 14 vídeos de rotundas, entre 350 e 35\,458 \emph{frames}, com resoluções de $720\times1280$ a
+$2160\times3840$ e 24 a 50 FPS. Usaram-se sempre os originais e não as versões recortadas, para que todas as
+coordenadas se refiram à mesma imagem. A inspeção dos vídeos revelou três fatores que condicionam o sistema:
+
+\begin{itemize}
+  \item \textbf{Escala.} O comprimento aparente dos veículos varia muito entre vídeos. Nos planos muito próximos,
+        excede o dos veículos com que o detetor foi treinado.
+  \item \textbf{Iluminação.} O vídeo 007 é noturno, com veículos escuros sobre asfalto escuro.
+  \item \textbf{Velocidade.} Os vídeos 001, 008, 010 e 012 estão acelerados. Os tempos em segundos não são neles
+        válidos, e os veículos deslocam-se tanto entre \emph{frames} que a associação se torna mais difícil.
+\end{itemize}
+
+\nota{Região de interesse, linhas de entrada e saída de cada acesso e sistema de coordenadas (Inês).}
+
+\section{Deteção de Veículos}
+\subsection{Caixas Orientadas}
+
+Numa rotunda, os veículos aparecem em todas as direções. Uma caixa direita em torno de um veículo na diagonal inclui muito fundo e sobrepõe-se às dos vizinhos, o que prejudica a associação em filas. Por isso, usaram-se caixas orientadas, definidas por $(c_x, c_y, w, h, \theta)$, tanto na deteção como no \emph{tracking}.
+
+O detetor é o YOLO26m-OBB~\cite{ultralytics}, pré-treinado no DOTA~\cite{dota}, um conjunto de imagens aéreas com as
+classes \emph{small vehicle} e \emph{large vehicle}. Só estas duas são mantidas.
+
+\subsection{Configuração}
+
+\begin{itemize}
+  \item \textbf{Supressão entre classes.} Nos testes iniciais, 5 a 9\,\% das caixas eram duplicadas: o mesmo veículo
+        surgia como pequeno e como grande. A supressão de não-máximos passou a ser feita em conjunto para as duas classes
+        (IoU de 0,5).
+  \item \textbf{Resolução por vídeo.} A entrada da rede é de 1024\,px, exceto nos planos próximos (001, 008, 009, 011 e
+        012), em que é reduzida para 192 a 448\,px. Reduzir a imagem aproxima os veículos da escala do treino: no vídeo 001,
+        em três \emph{frames}, as deteções passaram de 7 para 20. Estes valores foram escolhidos em poucos \emph{frames}, por inspeção.
+  \item \textbf{Limiar de confiança.} Guardam-se todas as deteções com confiança $\geq 0{,}05$, porque o ByteTrack aproveita as
+        fracas. As métricas de deteção usam o limiar de 0,25.
+\end{itemize}
+
+% ============================================================================
+\section{\emph{Tracking}}
+\label{sec:tracking}
+% ============================================================================
+
+O ByteTrack prevê a posição de cada veículo com um filtro de Kalman e associa-a às deteções em duas fases: primeiro
+às de confiança elevada ($\geq 0{,}25$) e depois, para os \emph{tracks} ainda sem par, às fracas ($\geq 0{,}05$).
+Um novo identificador só é criado com confiança $\geq 0{,}40$, o que limita os falsos veículos.
+
+Fizeram-se três adaptações ao problema:
+\begin{itemize}
+  \item \textbf{IoU orientado} no custo de associação, em vez do IoU entre caixas direitas.
+  \item \textbf{Caixas ampliadas na associação.} Um veículo rápido pode não se sobrepor à sua posição prevista. As caixas
+        são ampliadas por um fator 2 apenas durante a associação, segundo a ideia do \emph{Buffered IoU}~\cite{biou}, e as
+        caixas de saída mantêm o tamanho original.
+  \item \textbf{Memória em segundos.} Um veículo não detetado conserva o identificador durante 1,5\,s, valor convertido em
+        \emph{frames} segundo o FPS de cada vídeo.
+\end{itemize}
+Os valores resultam do estudo de sensibilidade da §\,\ref{sec:sensibilidade}.
+
+% ============================================================================
+\section{Trajetórias e Estatísticas de Tráfego}
+% ============================================================================
+
+\nota{Atribuição de acessos de entrada e saída, matriz origem--destino, tempo de percurso, critério operacional
+de espera e tratamento de trajetórias incompletas (Inês).}
+
+% ============================================================================
+\section{\emph{Fine-tuning} para Cenas Difíceis}
+\label{sec:finetuning}
+% ============================================================================
+
+O treino adicional não é exigido pelo enunciado, e nas cenas diurnas avaliadas não se justifica: após o
+\emph{tracking}, o \emph{recall} situa-se entre 0,89 e 0,98 (§\,\ref{sec:eval}). O detetor falha, em dois cenários por motivos distintos: o vídeo 007, por falta de luz, e o 012, pela proximidade da câmara. No 007,
+testaram-se cinco resoluções e duas formas de clarear a imagem em seis \emph{frames}, sem que o problema se resolvesse.
+
+Anotaram-se excertos dos dois vídeos, separados no tempo, para que o teste não contenha os \emph{frames} de treino
+(Tabela~\ref{tab:ft}). O modelo ajustado é usado apenas nestas duas cenas.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Excertos usados no \emph{fine-tuning} e desempenho do detetor pré-treinado nos de teste (confiança $\geq 0{,}25$, IoU $\geq 0{,}5$).}
+\label{tab:ft}
+\begin{tabular}{llrrrccc}
+\toprule
+\textbf{Excerto} & \textbf{Uso} & \textbf{\emph{Frames}} & \textbf{Veículos} & \textbf{Caixas} & \textbf{Precisão} & \textbf{\emph{Recall}} & \textbf{AP$_{50}$} \\
+\midrule
+007a (noite)   & treino & 101--1300  & 33 & 2459 & --- & --- & --- \\
+012a (próximo) & treino & 121--312   & 11 & 187  & --- & --- & --- \\
+012b (próximo) & treino & 2206--2397 & 12 & 161  & --- & --- & --- \\
+\midrule
+007b (noite)   & teste  & 1801--2500 & 21 & 1395 & 0,968 & 0,022 & 0,036 \\
+012c (próximo) & teste  & 6139--6378 & 16 & 246  & 0,774 & 0,362 & 0,452 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Treino}
+
+Partiu-se do modelo pré-treinado, mantendo as classes do DOTA para aproveitar a camada de classificação. Usaram-se os primeiros 80\,\% de cada
+excerto de treino (548 imagens) e reservaram-se os últimos 20\,\% (136 imagens) para validação, só para escolher a melhor época. No 007a usou-se
+um em cada quatro \emph{frames}, porque os consecutivos são quase iguais. As imagens são rodadas e invertidas aleatoriamente, já que, visto
+de cima, um veículo pode ter qualquer orientação. O treino decorreu no Google Colab, com imagens de 1024\,px, durante 60 épocas (53 minutos),
+e a melhor foi a 47.\textsuperscript{a}.
+
+Nestes dois vídeos, os \emph{tracks} usam a caixa da própria deteção em vez da posição suavizada pelo filtro de Kalman, que se atrasa quando os
+veículos se deslocam muito entre \emph{frames}. A opção foi confirmada nos excertos de treino e aplicada aos dois modelos.
+
+\subsection{Resultados}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Excertos de teste antes e depois do \emph{fine-tuning}. Detetor com confiança $\geq 0{,}25$. IDs: identificadores gerados / veículos reais.}
+\label{tab:ftres}
+\begin{tabular}{llcccccc}
+\toprule
+ & & \multicolumn{4}{c}{\textbf{Detetor}} & \multicolumn{2}{c}{\textbf{\emph{Tracking}}} \\
+\cmidrule(lr){3-6}\cmidrule(lr){7-8}
+\textbf{Excerto} & \textbf{Modelo} & \textbf{Precisão} & \textbf{\emph{Recall}} & \textbf{AP$_{50}$} & \textbf{AP$_{50:95}$} & \textbf{IDF1} & \textbf{IDs} \\
+\midrule
+007b (noite)   & pré-treinado & 0,968 & 0,022 & 0,036 & 0,021 & 0,041 & 3/21 \\
+               & ajustado     & 0,947 & \textbf{0,991} & \textbf{0,988} & 0,438 & \textbf{0,975} & 22/21 \\
+\midrule
+012c (próximo) & pré-treinado & 0,774 & 0,362 & 0,452 & 0,292 & 0,464 & 8/16 \\
+               & ajustado     & 0,891 & \textbf{0,992} & \textbf{0,991} & 0,772 & \textbf{0,962} & 16/16 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.49\linewidth}
+  \includegraphics[width=\linewidth]{figuras/falha_noite.jpg}
+  \caption{007b, modelo pré-treinado.}
+\end{subfigure}\hfill
+\begin{subfigure}{0.49\linewidth}
+  \includegraphics[width=\linewidth]{figuras/falha_noite_depois.jpg}
+  \caption{007b, modelo ajustado.}
+\end{subfigure}
+
+\medskip
+\begin{subfigure}{0.49\linewidth}
+  \includegraphics[width=\linewidth]{figuras/falha_perto.jpg}
+  \caption{012c, modelo pré-treinado.}
+\end{subfigure}\hfill
+\begin{subfigure}{0.49\linewidth}
+  \includegraphics[width=\linewidth]{figuras/falha_perto_depois.jpg}
+  \caption{012c, modelo ajustado.}
+\end{subfigure}
+\caption{Os mesmos \emph{frames} de teste antes e depois do \emph{fine-tuning}. Verde: referência. Azul: \emph{tracker}.}
+\label{fig:ft}
+\end{figure}
+
+O modelo ajustado passa a encontrar quase todos os veículos nas duas cenas (Tabela~\ref{tab:ftres} e Figura~\ref{fig:ft}), e não há trocas de
+identidade. A maioria das deteções consideradas falsas está junto à borda da imagem (61 de 77 no 007b e as 30 do 012c), onde os veículos com menos de metade visível
+não são anotados. No 007b, a AP$_{50:95}$ é mais baixa: os veículos são encontrados, mas com um contorno menos exato. Parte da diferença deverá vir da própria
+anotação, porque as caixas do excerto de teste são ligeiramente maiores do que as do excerto de treino.
+
+O teste usa momentos não vistos no treino, mas as mesmas rotundas. Os resultados mostram, portanto, que alguns excertos anotados da própria cena bastam para
+adaptar o detetor a essa cena, e não que o modelo funcione em qualquer cena noturna.
+
+Testou-se também o modelo ajustado em dois vídeos diurnos. No 005, o IDF1 sobe de 0,908 para 0,954. No 013, desce de 0,955 para 0,920. Em ambos, a AP$_{50:95}$
+diminui (de 0,782 para 0,672 e de 0,756 para 0,627). Como o efeito não é consistente, manteve-se o modelo pré-treinado nas restantes cenas.
+
+% ============================================================================
+\section{Avaliação}
+\label{sec:eval}
+% ============================================================================
+
+\subsection{Anotação de Referência}
+\label{sec:anotacao}
+
+Para medir a perceção em cenas diurnas, anotaram-se três excertos com características diferentes: o vídeo 005 completo
+(519 \emph{frames}, tráfego normal), 30\,s do 006 (900 \emph{frames}, tráfego intenso com filas) e 15\,s do 013
+(450 \emph{frames}, veículos pequenos e cena densa). No total, são 178 veículos e 40\,052 caixas orientadas. Anotam-se carros,
+carrinhas, camiões e autocarros com mais de metade visível, com o mesmo identificador da entrada à saída da imagem.
+
+A anotação foi semiautomática, com revisão manual no CVAT e a origem das caixas iniciais varia:
+\begin{itemize}
+  \item \textbf{005, 006 e 013:} caixas do próprio detetor e \emph{tracker}, corrigidas manualmente (veículos em falta,
+        identificadores trocados e caixas desviadas).
+  \item \textbf{007a:} maioritariamente desenhado à mão, com algumas caixas automáticas
+  \item \textbf{007b, 012a, 012b e 012c:} indicou-se a posição inicial de cada veículo e o SAM~2~\cite{sam2} seguiu-o ao longo do vídeo. No 012, a sombra foi retirada com um ajuste por veículo. No 007b, as caixas foram reduzidas em 10\,px, valor calibrado com o 007a. Seguiu-se de uma revisão manual.
+\end{itemize}
+
+Nos vídeos 005, 006 e 013, a referência partiu das caixas do próprio sistema. Se este colocou uma caixa ligeiramente ao lado do
+veículo e o desvio não foi corrigido, o erro passa a fazer parte da referência e deixa de ser contado. Os resultados destes vídeos podem,
+por isso, ser um pouco otimistas. Nos excertos de teste do \emph{fine-tuning} (007b e 012c), as caixas vêm do SAM~2, que não é o detetor
+avaliado, pelo que os erros deste não ficam escondidos.
+
+Para verificar se as caixas do SAM~2 são fiáveis, aplicou-se o mesmo processo a seis veículos do 007a, já anotados sem o SAM~2. As duas anotações
+coincidem: o IoU mediano é de 0,75 e 98\,\% das caixas têm IoU superior a 0,5.
+
+\subsection{Métricas}
+
+Na deteção reportam-se precisão, \emph{recall} e \emph{average precision} com IoU de 0,5 (AP$_{50}$) e média entre 0,5 e 0,95
+(AP$_{50:95}$), sempre com IoU orientado. No \emph{tracking}, calculadas com o TrackEval, o MOTA resume os erros de deteção e as trocas de
+identidade, o IDF1 mede a consistência da identidade e o HOTA~\cite{hota} equilibra deteção e associação.
+Para este projeto, as mais relevantes são o \emph{recall}, porque um veículo não detetado não é contado e o IDF1, porque uma troca de identidade separa a entrada da saída do mesmo veículo.
+
+\subsection{Resultados de Deteção}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Deteção nas cenas diurnas, antes e depois do \emph{tracking}.}
+\label{tab:det}
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{4}{c}{\textbf{Detetor (confiança $\geq$ 0,25)}} & \multicolumn{2}{c}{\textbf{Após \emph{tracking}}} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-7}
+\textbf{Vídeo} & \textbf{Precisão} & \textbf{\emph{Recall}} & \textbf{AP$_{50}$} & \textbf{AP$_{50:95}$} & \textbf{Precisão} & \textbf{\emph{Recall}} \\
+\midrule
+005 & 0,959 & 0,821 & 0,924 & 0,782 & 0,925 & 0,891 \\
+006 & 0,993 & 0,965 & 0,985 & 0,852 & 0,999 & 0,982 \\
+013 & 0,988 & 0,880 & 0,964 & 0,756 & 0,999 & 0,936 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+O detetor raramente assinala veículos inexistentes, e o erro dominante é a omissão (Tabela~\ref{tab:det}). O \emph{tracking} recupera parte
+dela, com ganhos de \emph{recall} de 7, 2 e 6 pontos percentuais, porque aproveita deteções fracas coerentes com uma trajetória.
+O custo surge no 005, onde a precisão desce 3 pontos: 326 dos 367 falsos positivos vêm de uma única mancha escura no pavimento, junto à
+borda (Figura~\ref{fig:falhas}a). Sem ela, a precisão seria de 0,991.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}[c]{0.6\linewidth}
+  \includegraphics[width=\linewidth]{figuras/tracking_video_005.jpg}\\[3pt]
+  \includegraphics[width=\linewidth]{figuras/tracking_video_006.jpg}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.385\linewidth}
+  \includegraphics[width=\linewidth]{figuras/tracking_video_013.jpg}
+\end{minipage}
+\caption{Saída do \emph{tracker}, com caixas orientadas e identificadores: vídeos 005 (em cima), 006 (em baixo) e 013 (à direita).}
+\label{fig:tracking}
+\end{figure}
+
+\subsection{Resultados de \emph{Tracking}}
+
+\begin{table}[H]
+\centering
+\small
+\caption{\emph{Tracking} nas cenas diurnas. IDSW: trocas de identidade. Frag: fragmentações. MT/PT/ML: veículos seguidos na maior parte, em parte
+ou quase nada do percurso. IDs: identificadores gerados / veículos reais.}
+\label{tab:track}
+\begin{tabular}{lcccccrrcc}
+\toprule
+\textbf{Vídeo} & \textbf{HOTA} & \textbf{DetA} & \textbf{AssA} & \textbf{MOTA} & \textbf{IDF1} & \textbf{IDSW} & \textbf{Frag} & \textbf{MT/PT/ML} & \textbf{IDs} \\
+\midrule
+005 & 0,834 & 0,794 & 0,875 & 0,820 & 0,908 & 0 & 39 & 17/6/0  & 26/23 \\
+006 & 0,943 & 0,937 & 0,948 & 0,981 & 0,990 & 1 & 23 & 58/0/1  & 61/59 \\
+013 & 0,885 & 0,883 & 0,887 & 0,934 & 0,955 & 7 & 97 & 84/12/0 & 103/96 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As identidades são estáveis, com 8 trocas em 178 veículos (Tabela~\ref{tab:track}). O 006 tem o melhor resultado apesar do tráfego intenso, o que indica
+que as filas não são, por si só, um problema quando os veículos são bem detetados. As trocas concentram-se no 013: 4 das 7 pertencem
+a dois veículos que o detetor perde repetidamente dentro da rotunda.
+
+\subsection{Estudo de Sensibilidade}
+\label{sec:sensibilidade}
+
+Compararam-se 19 configurações do \emph{tracker} sobre as mesmas deteções. A Tabela~\ref{tab:sens} mostra as mais informativas.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Efeito dos parâmetros do \emph{tracker} (005 / 006 / 013). Base: limiar fraco 0,10, ampliação 1,6 e memória de 1,5\,s.}
+\label{tab:sens}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Configuração} & \textbf{IDF1} & \textbf{IDSW} \\
+\midrule
+Base                                  & 0,918 / 0,985 / 0,923 & 0 / 2 / 17 \\
+Sem ampliação das caixas              & 0,871 / 0,985 / 0,867 & 2 / 2 / 26 \\
+Memória de 0,5\,s                     & 0,853 / 0,975 / 0,909 & 7 / 5 / 21 \\
+Limiar fraco 0,05                     & 0,909 / 0,990 / 0,942 & 0 / 1 / 11 \\
+\textbf{Limiar fraco 0,05 e ampliação 2 (adotada)} & \textbf{0,908 / 0,990 / 0,955} & \textbf{0 / 1 / 7} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Sem ampliação ou com memória curta, as identidades perdem-se mais vezes. A configuração adotada reduz as trocas no 013 de 17 para 7,
+com uma perda de 0,01 no IDF1 do 005. Outra configuração obteve um IDF1 superior no 013 (0,973), mas não foi
+escolhida: a referência deste vídeo foi criada a partir das caixas que essa configuração produziu, pelo que a comparação não seria justa.
+Os parâmetros foram escolhidos nos mesmos excertos em que se reportam os resultados, que devem ser lidos como ligeiramente otimistas.
+
+\subsection{Análise de Falhas}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}{0.32\linewidth}
+  \includegraphics[width=\linewidth]{figuras/falha_asfalto.jpg}
+  \caption{005: mancha na estrada seguida como veículo (em baixo).}
+\end{subfigure}\hfill
+\begin{subfigure}{0.32\linewidth}
+  \includegraphics[width=\linewidth]{figuras/falha_carga.jpg}
+  \caption{006: carrinha com escadas não detetada.}
+\end{subfigure}\hfill
+\begin{subfigure}{0.32\linewidth}
+  \includegraphics[width=\linewidth]{figuras/falha_escuro.jpg}
+  \caption{013: dois carros comuns não detetados.}
+\end{subfigure}
+
+\medskip
+\begin{subfigure}{0.49\linewidth}
+  \includegraphics[width=\linewidth]{figuras/falha_noite.jpg}
+  \caption{007: nenhum veículo detetado à noite.}
+\end{subfigure}\hfill
+\begin{subfigure}{0.49\linewidth}
+  \includegraphics[width=\linewidth]{figuras/falha_perto.jpg}
+  \caption{012: um de dois veículos não detetado.}
+\end{subfigure}
+\caption{Falhas típicas. Verde: referência. Vermelho: detetor (confiança $\geq$ 0,25). Azul: \emph{tracker}, que também usa deteções
+com confiança inferior a 0,25, não desenhadas a vermelho.}
+\label{fig:falhas}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Bordas da imagem.} No 005, o \emph{recall} do detetor é de 0,65 nos veículos junto à borda e de 0,86 nos restantes.
+        Convém, por isso, afastar das bordas as linhas de contagem.
+  \item \textbf{Veículos atípicos.} Uma carrinha com escadas no 006 não é detetada na maior parte do percurso (Figura~\ref{fig:falhas}b).
+  \item \textbf{Omissões persistentes.} Alguns carros comuns ficam sem deteção durante dezenas de \emph{frames} seguidos ou intercalados
+        (Figura~\ref{fig:falhas}c). Quando a falha excede a memória do \emph{tracker}, o veículo recebe um novo identificador.
+  \item \textbf{Mudança de domínio.} À noite e em planos muito próximos, o detetor pré-treinado não é utilizável, o que motivou o \emph{fine-tuning}
+        (Figuras~\ref{fig:falhas}d e~\ref{fig:falhas}e).
+\end{itemize}
+
+\subsection{Estatísticas de Tráfego}
+
+\nota{Contagens, atribuição de acessos, tempos de percurso e de espera, face à referência (Inês).}
+
+% ============================================================================
+\section{Limitações e Conclusão}
+% ============================================================================
+
+Um detetor aéreo pré-treinado e um \emph{tracker} baseado apenas em movimento, com caixas orientadas, bastam para seguir veículos
+em rotundas filmadas de dia, com IDF1 entre 0,91 e 0,99. As adaptações com maior efeito foram a ampliação das caixas na
+associação, o uso de deteções muito fracas e a memória definida em segundos.
+
+As principais limitações são:
+\begin{itemize}
+  \item a avaliação diurna cobre três excertos, com anotações que partiram do próprio sistema, e os parâmetros do \emph{tracker} foram
+        escolhidos nesses mesmos excertos;
+  \item há um só vídeo noturno e um só vídeo de teste em plano muito próximo, pelo que os resultados do \emph{fine-tuning} não provam
+        generalização a outras rotundas;
+  \item nos vídeos acelerados, os tempos só têm significado em \emph{frames}.
+\end{itemize}
+
+O \emph{fine-tuning} mostrou que as falhas em cenas muito diferentes das do pré-treino se corrigem com poucos dados da própria cena.
+Como trabalho futuro, propõe-se avaliar o modelo ajustado em rotundas nunca vistas, treinar com cenas variadas para obter um único
+modelo e anotar de raiz um excerto diurno, para medir o sistema sem a influência das suas próprias caixas.
+
+\nota{Conclusões sobre as estatísticas de tráfego (Inês).}
+ 
+\section*{Nota sobre utilização de ferramentas de IA} 
+
+Foi utilizado o Claude (Anthropic) como apoio à implementação e depuração do código, à análise dos resultados e à redação do relatório.
+ 
+\begin{thebibliography}{99} 
+
+\bibitem{visdrone}
+P.~Zhu et al.,
+\textit{Detection and Tracking Meet Drones Challenge},
+IEEE TPAMI, 44(11):7380--7399, 2021.
+\url{https://arxiv.org/abs/2001.06303}
+
+\bibitem{deepsort}
+N.~Wojke, A.~Bewley, D.~Paulus,
+\textit{Simple Online and Realtime Tracking with a Deep Association Metric},
+ICIP, 2017.
+\url{https://arxiv.org/abs/1703.07402}
+
+\bibitem{bytetrack}
+Y.~Zhang et al.,
+\textit{ByteTrack: Multi-Object Tracking by Associating Every Detection Box},
+ECCV, 2022.
+\url{https://arxiv.org/abs/2110.06864}
+
+\bibitem{fairmot}
+Y.~Zhang et al.,
+\textit{FairMOT: On the Fairness of Detection and Re-Identification in Multiple Object Tracking},
+IJCV, 129(11):3069--3087, 2021.
+\url{https://arxiv.org/abs/2004.01888}
+
+\bibitem{yolojde}
+I.~Erregue, K.~Nasrollahi, S.~Escalera,
+\textit{YOLO11-JDE: Fast and Accurate Multi-Object Tracking with Self-Supervised Re-ID},
+WACV Workshops, 2025.
+\url{https://arxiv.org/abs/2501.13710}
+
+\bibitem{ultralytics}
+Ultralytics,
+\textit{Oriented Bounding Boxes Object Detection}.
+\url{https://docs.ultralytics.com/tasks/obb}
+
+\bibitem{dota}
+G.-S.~Xia et al.,
+\textit{DOTA: A Large-scale Dataset for Object Detection in Aerial Images},
+CVPR, 2018.
+\url{https://arxiv.org/abs/1711.10398}
+
+\bibitem{biou}
+F.~Yang et al.,
+\textit{Hard to Track Objects with Irregular Motions and Similar Appearances? Make It Easier by Buffering the Matching Space},
+WACV, 2023.
+\url{https://arxiv.org/abs/2211.14317}
+
+\bibitem{hota}
+J.~Luiten et al.,
+\textit{HOTA: A Higher Order Metric for Evaluating Multi-Object Tracking},
+IJCV, 2021.
+\url{https://arxiv.org/abs/2009.07736}
+
+\bibitem{sam2}
+N.~Ravi et al.,
+\textit{SAM 2: Segment Anything in Images and Videos}, 2024.
+\url{https://arxiv.org/abs/2408.00714}
+
+\end{thebibliography}
+
+\end{document}

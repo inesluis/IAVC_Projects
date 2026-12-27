@@ -8,12 +8,10 @@ Writes outputs/<video>/tracking.mp4
 import argparse
 from collections import defaultdict, deque
 from pathlib import Path
-
 import cv2
 import numpy as np
 
 TRAIL_SECONDS = 2
-
 
 def main():
     ap = argparse.ArgumentParser()
@@ -53,7 +51,6 @@ def main():
         frame += 1
     writer.release()
     print(f"{folder / 'tracking.mp4'}: {frame - args.start} frames")
-
 
 if __name__ == "__main__":
     main()

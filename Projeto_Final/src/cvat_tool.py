@@ -11,31 +11,26 @@ import csv
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-
 import cv2
 import numpy as np
 import yaml
-
 from track import run_tracker, upright
 
-CLIPS = "configs/gt_clips.yaml"
+CLIPS = ("configs/gt_clips.yaml", "configs/train_clips.yaml")
 LABEL = "vehicle"
 MIN_FRAMES = 10  # shorter tracks are mostly noise: quicker to add a missed car than to delete many
 
-
 def interpolate(a, b, t):
-    """Box between a and b (cx, cy, w, h, degrees), turning the short way as CVAT does."""
+    # Box between a and b (cx, cy, w, h, degrees), turning the short way as CVAT does
     d = b - a
     d[4] = (d[4] + 180) % 360 - 180
     return a + t * d
 
-
 def corners(b):
     return cv2.boxPoints(((float(b[0]), float(b[1])), (float(b[2]), float(b[3])), float(b[4])))
 
-
 def keyframes(frames, boxes):
-    """Fewest frames (greedy split) whose interpolation stays close to every tracked box."""
+    # Fewest frames (greedy split) whose interpolation stays close to every tracked box 
     keep, stack = {0, len(frames) - 1}, [(0, len(frames) - 1)]
     while stack:
         i, j = stack.pop()
@@ -47,9 +42,8 @@ def keyframes(frames, boxes):
             stack += [(i, k), (k, j)]
     return sorted(keep)
 
-
 def tracks_to_xml(rows, start, n_frames):
-    """rows: frame, id, cx, cy, w, h, angle (radians), in original frame numbers."""
+    # rows: frame, id, cx, cy, w, h, angle (radians), in original frame numbers 
     root = ET.Element("annotations")
     ET.SubElement(root, "version").text = "1.1"
     rows = rows[(rows[:, 0] >= start) & (rows[:, 0] < start + n_frames)]
@@ -72,9 +66,8 @@ def tracks_to_xml(rows, start, n_frames):
                           ybr=f"{cy + h / 2:.2f}", rotation=f"{deg % 360:.2f}", z_order="0")
     return ET.ElementTree(root), n_keys
 
-
 def xml_to_tracks(path, start, n_frames):
-    """Rows of original frame, id, cx, cy, w, h, angle (radians), one per frame while visible."""
+    # Rows of original frame, id, cx, cy, w, h, angle (radians), one per frame while visible 
     rows = []
     xml = zipfile.ZipFile(path).read("annotations.xml") if zipfile.is_zipfile(path) else Path(path).read_bytes()
     for tid, track in enumerate(ET.fromstring(xml).iter("track"), 1):
@@ -94,7 +87,6 @@ def xml_to_tracks(path, start, n_frames):
                     b = interpolate(box, shapes[i + 1][1], (g - f) / (end - f))
                 rows.append([g + start, tid, *b[:4], np.radians(b[4])])
     return sorted(rows, key=lambda r: (r[0], r[1]))
-
 
 def export(clips):
     out = Path("outputs/cvat")
@@ -121,7 +113,6 @@ def export(clips):
         writer.release()
         print(f"{name}: {clip['frames']} frames, {len(tree.getroot().findall('track'))} vehicles, {n_keys} keyframes", flush=True)
 
-
 def import_gt(name, path, clip):
     rows = xml_to_tracks(path, clip["start"], clip["frames"])
     if not rows:
@@ -145,11 +136,11 @@ def main():
     imp.add_argument("name")
     imp.add_argument("export_file")
     args = ap.parse_args()
-    clips = yaml.safe_load(Path(CLIPS).read_text(encoding="utf-8"))
+    clips = {k: v for p in CLIPS for k, v in yaml.safe_load(Path(p).read_text(encoding="utf-8")).items()}
     if args.cmd == "export":
         export({n: clips[n] for n in args.names or clips})
     elif args.name not in clips:
-        raise SystemExit(f"{args.name} is not in {CLIPS}")
+        raise SystemExit(f"{args.name} is not in {' or '.join(CLIPS)}")
     else:
         import_gt(args.name, args.export_file, clips[args.name])
 

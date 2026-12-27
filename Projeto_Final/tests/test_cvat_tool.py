@@ -1,12 +1,9 @@
 import sys
 import zipfile
 from pathlib import Path
-
 import numpy as np
-
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 from cvat_tool import tracks_to_xml, xml_to_tracks  # noqa: E402
-
 
 def test_round_trip(tmp_path):
     # Two cars in original frames 101-160; the second leaves early and crosses the 0/360 degree boundary

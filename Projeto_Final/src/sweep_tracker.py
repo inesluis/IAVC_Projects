@@ -6,10 +6,8 @@ Writes results/tracker_sweep.csv
 """
 import json
 from concurrent.futures import ProcessPoolExecutor
-
 import numpy as np
 import yaml
-
 from eval_perception import tracking_metrics, write_csv
 from track import run_tracker
 
@@ -24,7 +22,6 @@ RUNS = [{}, *({"new_track_thresh": x} for x in (0.15, 0.25, 0.6)), *({"box_scale
         {"track_high_thresh": 0.15, "track_low_thresh": 0.05, "new_track_thresh": 0.15, "box_scale": 3}]
 WARMUP = 300  # frames tracked before the clip, so vehicles already have an ID when it starts
 
-
 def run(job):
     name, clip, change = job
     start, warmup = clip["start"], min(WARMUP, clip["start"] - 1)
@@ -38,7 +35,6 @@ def run(job):
     tracks[:, 0] += start - warmup - 1
     gt = np.loadtxt(f"gt/{name}/gt_obb.csv", delimiter=",", skiprows=1)
     return {"video": name, **BASE, **change, **tracking_metrics(gt, tracks[tracks[:, 0] >= start])}
-
 
 if __name__ == "__main__":
     with open("configs/gt_clips.yaml", encoding="utf-8") as f:

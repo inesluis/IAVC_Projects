@@ -1,0 +1,8 @@
+# Fine-tuned on video_007 (night) and video_012 (very close view), see configs/train.yaml. Only for those two videos:
+#   python src/detect.py videos/video_007.mp4 videos/video_012.mp4 --config configs/detector_finetuned.yaml --out outputs/finetuned
+#   python src/track.py video_007 video_012 --out outputs/finetuned --detection-boxes
+model: weights/yolo26m-obb-finetuned.pt
+conf: 0.05
+iou: 0.5
+imgsz: 1024       # same as in training
+imgsz_per_video: {}

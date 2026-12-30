@@ -1,0 +1,8 @@
+# Excerpts annotated to fine-tune the detector on the two scenes where it fails (night, very close view).
+# split: train or test. A gap separates them in time, so test vehicles are not the ones seen in training.
+# tracker: only for the pre-annotation shown in CVAT
+video_007a: {file: videos/video_007.mp4, split: train, start: 101, frames: 1200, tracker: &loose {track_high_thresh: 0.15, track_low_thresh: 0.05, new_track_thresh: 0.2, box_scale: 2}}
+video_007b: {file: videos/video_007.mp4, split: test, start: 1801, frames: 700, tracker: *loose}
+video_012a: {file: videos/video_012.mp4, split: train, start: 121, frames: 192, tracker: *loose}
+video_012b: {file: videos/video_012.mp4, split: train, start: 2206, frames: 192, tracker: *loose}
+video_012c: {file: videos/video_012.mp4, split: test, start: 6139, frames: 240, tracker: *loose}

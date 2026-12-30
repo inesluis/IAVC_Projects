@@ -1,0 +1,9 @@
+# Excerpts annotated by hand. start = first frame in the original video (1-based)
+video_005: {file: videos/video_005.mp4, start: 1, frames: 519}      # normal traffic, whole video
+video_006: {file: videos/video_006.mp4, start: 5000, frames: 900}   # heavy traffic with queues, 30 s
+video_013:                                                           # small vehicles, dense, 15 s
+  file: videos/video_013.mp4
+  start: 1
+  frames: 450
+  # Only for the pre-annotation: more permissive tracking leaves fewer broken IDs to fix by hand
+  tracker: {track_high_thresh: 0.15, track_low_thresh: 0.05, new_track_thresh: 0.15, box_scale: 3}

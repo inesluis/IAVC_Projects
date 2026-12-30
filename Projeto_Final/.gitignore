@@ -1,0 +1,5 @@
+# Large files: kept locally, never pushed (GitHub rejects files over 100 MB)
+/videos/
+/data/
+/weights/
+/outputs/

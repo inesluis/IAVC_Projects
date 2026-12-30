@@ -1,0 +1,4 @@
+importante oriented detection aplicar isso dentro de um tracker
+
+soluções de Oriented Bounding Boxes (OBB) da Ultralytics
+

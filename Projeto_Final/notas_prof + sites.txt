@@ -1,0 +1,17 @@
+importante oriented detection aplicar isso dentro de um tracker
+
+soluções de Oriented Bounding Boxes (OBB) da Ultralytics
+
+caixa, largura, posição, altura (orientação)
+
+https://www.ultralytics.com/blog/aerial-object-detection-obb
+
+https://www.ultralytics.com/pt/blog/what-is-oriented-bounding-box-obb-detection-a-quick-guide
+
+https://platform.ultralytics.com/ultralytics/yolo26
+https://docs.ultralytics.com/tasks/obb
+https://www.ultralytics.com/blog/all-you-need-to-know-about-ultralytics-yolo11-and-its-applications
+https://www.youtube.com/watch?v=128JhhR2DlM
+https://docs.ultralytics.com/tasks/obb
+https://github.com/ultralytics/ultralytics/blob/main/ultralytics/cfg/datasets/DOTAv1.yaml
+https://docs.ultralytics.com/tasks/obb#results-output

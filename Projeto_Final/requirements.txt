@@ -1,0 +1,10 @@
+# Python 3.11. For an NVIDIA GPU, install PyTorch first (see README.md); otherwise this installs the CPU version
+torch==2.14.0
+torchvision==0.29.0
+ultralytics==8.4.253
+opencv-python==5.0.0.93
+numpy==2.4.6
+PyYAML==6.0.3
+lap==0.5.14          # assignment step of ByteTrack
+trackeval==1.3.0     # HOTA, MOTA and IDF1, only for the evaluation
+pytest               # only for the tests

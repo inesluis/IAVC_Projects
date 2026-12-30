@@ -1,0 +1,24 @@
+# Python 3.11
+# torch/torchvision com CUDA 13.0: instalar primeiro com
+#   pip install torch==2.14.0 torchvision==0.29.0 --index-url https://download.pytorch.org/whl/cu130
+# (sem GPU NVIDIA, omitir --index-url para a versão CPU)
+
+torch==2.14.0
+torchvision==0.29.0
+
+opencv-contrib-python==4.13.0.92
+numpy==2.4.6
+scipy==1.17.1
+pandas==3.0.5
+matplotlib==3.11.1
+pillow==13.0.0
+PyYAML==6.0.3
+tqdm==4.70.1
+
+# Deteção + tracking (YOLO + ByteTrack)
+ultralytics==8.4.253
+
+# ATENÇÃO: o ultralytics instala também opencv-python, que entra em conflito
+# com opencv-contrib-python. Depois de `pip install -r requirements.txt`:
+#   pip uninstall -y opencv-python
+#   pip install --force-reinstall --no-deps opencv-contrib-python==4.13.0.92

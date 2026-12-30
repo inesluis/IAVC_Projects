@@ -1,0 +1,11 @@
+# Documentation files
+docs/
+
+# Data files
+data/videos/
+
+# Report
+report/
+
+# Results
+results/

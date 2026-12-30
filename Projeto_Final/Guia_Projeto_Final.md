@@ -13,6 +13,145 @@
 
 ---
 
+## Estado do projeto em 30/12/2026
+
+> **Base desta secção**: ficheiros em `docs/para_ines/`, ramo `carolina` (pasta `Projeto_Final/`), `report/main.tex`, `results/`, `src/` e os próprios vídeos.
+
+**Resumo**: a perceção (A) está feita e avaliada. A parte de B está por fazer a partir de T2 e é o caminho crítico até à entrega. Faltam 10 dias para o objetivo de 09/01.
+
+### E.1 Ponto de situação por tarefa
+
+| Tarefa | Resp. | Estado | Feito | Falta |
+|---|---|---|---|---|
+| T0 Arranque | A+B | Quase feita | Repositório, ambiente, `requirements.txt`, vídeos, teste de GPU, `hello.py` | Fechar os pontos em aberto de `INTERFACES.md` (E.4) |
+| T1 Artigos | A+B | Feita | 7 fichas em `docs/analise_artigos/`; escolha do ByteTrack justificada no relatório (§2) | — |
+| **T2 Cena** | **B** | **Iniciada** | Inventário (`results/videos_metadata.csv`); `check_stability.py` escrito | Correção da deriva, ferramenta de anotação, YAML e imagens de verificação |
+| T3 Deteção | A | Feita | YOLO26m-OBB (DOTA), 14 vídeos processados por inteiro | — |
+| T4 *Fine-tuning* | A | Feita | Modelo ajustado para 007 e 012; pesos entregues | — |
+| T5 *Tracking* | A | Feita | `tracks.txt` e `tracks_obb.csv` dos 14 vídeos | — |
+| T6a GT de perceção | A | Feita | 005 completo, 30 s do 006, 15 s do 013; excertos de 007 e 012 | — |
+| **T6b GT de eventos** | **B** | **Por fazer** | — | Tudo |
+| **T7 Portas e trajetórias** | **B** | **Por fazer** | — | Tudo |
+| **T8 Estatísticas** | **B** | **Por fazer** | Proposta de critério de espera (§2.15) | Tudo |
+| T9 Avaliação da perceção | A | Feita | Métricas, sensibilidade e análise de falhas, com *scripts* e tabelas | — |
+| **T10 Avaliação das estatísticas** | **B** | **Por fazer** | — | Tudo |
+| T11 Integração | A+B | Por fazer | `visualize.py` (caixas, IDs e rastos); `detect()` e `run_tracker()` reutilizáveis | `run.py` (B); ROI, linhas, contadores e matriz OD no vídeo (A) |
+| T12 Relatório | A+B | Parte de A escrita | Esqueleto e secções de perceção | 5 caixas "[Por preencher]" e 1 linha da Tabela 1 (B); logótipo (A) |
+| T13 / T14 Entrega | A+B | Por fazer | — | README, ZIP, teste de fumo, submissão |
+
+**Marcos**: M1 e M2 só estão cumpridos do lado de A. M3 (23/12) falhou, porque não há pipeline completo. M4 (hoje) só está cumprido na perceção.
+
+### E.2 O que A entregou
+
+- ***Tracks* dos 14 vídeos originais**, sem linhas repetidas. Os centros de `tracks.txt` e `tracks_obb.csv` coincidem (diferença máxima de 0,01 px), por isso B pode usar só o `tracks.txt`.
+- **007 e 012** estão em `outputs/finetuned/`, com o modelo ajustado. Os restantes usam o modelo pré-treinado.
+- **Resultados** (relatório, §8–9):
+
+| Excerto | Cenário | *Recall* após *tracking* | IDF1 | Trocas de ID | IDs / veículos |
+|---|---|---:|---:|---:|---:|
+| 005 | dia, tráfego normal | 0,891 | 0,908 | 0 | 26 / 23 |
+| 006 (30 s) | dia, filas | 0,982 | 0,990 | 1 | 61 / 59 |
+| 013 (15 s) | dia, denso, veículos pequenos | 0,936 | 0,955 | 7 | 103 / 96 |
+| 007b | noite, modelo ajustado | 0,991 (detetor) | 0,975 | 0 | 22 / 21 |
+| 012c | plano próximo, modelo ajustado | 0,992 (detetor) | 0,962 | 0 | 16 / 16 |
+
+**Já no ramo `carolina`** (pasta `Projeto_Final/`, lido a 30/12; o código não foi executado por B):
+- [x] Código: `detect.py`, `track.py`, `visualize.py`, `cvat_tool.py`, `eval_perception.py`, `sweep_tracker.py`, `prepare_finetune.py`, `failure_gallery.py`, com testes e configurações.
+- [x] GT de perceção (`gt/`), numerado pelos frames do vídeo original: **005, frames 1–519; 006, frames 5000–5899; 013, frames 1–450**. No 006, só 22 dos 59 veículos aparecem do princípio ao fim dentro do excerto.
+- [x] As 10 figuras do relatório, as tabelas de `results/`, o README e o `requirements.txt`.
+
+**Ainda por receber ou esclarecer:**
+- [ ] `uc_logo.png` da capa.
+- [ ] `detections_obb.csv` (só para repetir o *tracking* sem voltar a correr a deteção; não bloqueia T2 nem T7).
+- [ ] Como foi usado o SAM 2 nas anotações: o relatório refere-o, mas não há código no ramo.
+- [ ] Porque é que o 013 tem 97 fragmentações em `tracking.csv` e 93 em `tracker_sweep.csv`, com a mesma configuração.
+
+### E.3 O que os dados mostram e que afeta o trabalho de B
+
+1. **O drone mexe-se em vários vídeos.** Linhas fixas em píxeis não servem para o vídeo inteiro.
+
+| Vídeo | Deriva observada | Evidência |
+|---|---|---|
+| 005 | Estável | Sobreposição do início e do fim nítida |
+| 004 | Ligeira | Carros estacionados movem-se até 19 px |
+| 000 | Visível | Sobreposição de frames |
+| 002 | Até ~64 px, e volta quase ao início | Carro estacionado (ID 8) |
+| 003 | Até ~46 px | Carro estacionado (ID 3) |
+| 006, 007, 013 | Grande | Sobreposição do início e do fim |
+| 001, 008–012 | Por medir | — |
+
+2. **Os vídeos 002 e 003 começam com um ecrã de título** (primeiras deteções nos frames 151 e 167). O `check_stability.py` usa o 1.º frame como referência, por isso **tem de ser corrigido antes de correr** nestes dois.
+3. **Há veículos parados e falsos veículos nas *tracks***, porque não houve filtro por ROI. Exemplos: carros estacionados no 004 (IDs 1, 2 e 7) e no 002 (ID 8); no 005, a mancha no pavimento são os **IDs 14 e 31** (326 caixas, o mesmo número do relatório).
+4. **As *tracks* têm falhas** de até 45 frames (1,5 s). Um cruzamento pode acontecer dentro de uma falha, por isso é preciso interpolar antes de o testar.
+5. ***Tracks* que nascem longe das bordas** podem gerar entradas "C". Contagem aproximada, que inclui veículos parados e falsos: 006, 73 de 1466; 002, 97 de 615; 003, 137 de 428; 000, 36 de 100.
+6. **Vídeos acelerados** (001, 008, 010 e 012, segundo A): os tempos só são válidos em frames. Não servem para avaliar tempos.
+7. **Bordas**: no 005, o *recall* do detetor é 0,65 junto à borda e 0,86 no resto. As linhas devem ficar afastadas das bordas.
+8. **Nem todas as rotundas têm 4 braços em cruz.** O 011 mostra 3 braços e o 012 parece ter 2; em 000, 003, 005 e 009 os braços estão na diagonal; o 013 parece ter mais de 4. É preciso fixar uma regra para atribuir T/B/L/R.
+
+### E.4 Decisões a fechar com A
+
+Há dois contratos: `INTERFACES.md` (B) e `docs/interfaces.md` (A). Nenhum foi alterado; devem passar a um só.
+
+| Ponto | Situação | Proposta |
+|---|---|---|
+| Versão dos vídeos | **Fechado**: A já fixou os originais | — |
+| `class` em `tracks.txt` | **Fechado**: número (0 = pequeno, 1 = grande). A avisa que é pouco fiável | Não usar nas estatísticas |
+| Pasta do projeto | A usa `Projeto_Final/` e `videos/`; B usa `Projeto/` e `data/videos/` | Pasta única `Projeto_Final/`, com os caminhos de A |
+| Filtro por ROI | A não o faz | Feito por **B**, na análise |
+| Sentido "para dentro" | A: um `inward_sign` por porta; B: um por linha | Um por linha (`entry_inward_sign`, `exit_inward_sign`) |
+| 007 e 012 | Em `outputs/finetuned/` | Manter: os *scripts* de A contam com essa pasta |
+| Braços na diagonal | Por definir | Rodar todos no sentido horário: NO → T, NE → R, SE → B, SO → L |
+| Braços inexistentes | Por definir | Omitir a porta no YAML |
+| OpenCV | A: `opencv-python` 5.0; B: `opencv-contrib-python` 4.13 | Escolher um só e testar os *scripts* dos dois com ele |
+| PyTorch | O README de A indica CUDA 12.6, que não serve para a RTX 5060 Ti de B | Indicar no README a versão CUDA 13.0 para essa GPU |
+
+As *tracks* ocupam cerca de 130 MB. O `.gitignore` de `Projeto_Final/` já exclui `outputs/`, `videos/` e `weights/`; o de `Projeto/` não exclui `outputs/`.
+
+### E.5 Próximas 2 tarefas de B
+
+**Vídeos por ordem**: **005** (estável, completo, 23 veículos no GT de A), **006** (filas, necessário para o tempo de espera) e **002** (a rotunda dos diapositivos). Os restantes só depois de o pipeline funcionar nestes três.
+
+#### Próxima tarefa 1: T2, configurar a cena e corrigir a deriva (30/12 – 31/12)
+
+- [ ] Corrigir o `check_stability.py`: a referência passa a ser o primeiro frame com imagem útil, e não o frame 1.
+- [ ] Correr o *script* nos 14 originais e preencher a tabela de deriva de E.3.
+- [ ] Estimar a transformação de cada instante para o **frame de referência** do vídeo (reutilizar `estimar_movimento`) e guardá-la em ficheiro. As linhas desenham-se uma só vez e são os centros dos veículos que se transformam, por isso o formato do YAML não muda.
+- [ ] Criar `src/scene_tool.py`: clicar a ROI, as linhas de entrada e de saída e as zonas de fila; gravar `configs/scene_<video>.yaml`.
+- [ ] Configurar 005, 006 e 002. Linhas de entrada na marcação de cedência de passagem, afastadas das bordas.
+- [ ] Gerar `figs/scene_<video>.png` com a cena desenhada no início, no meio e no fim do vídeo.
+
+**Concluída quando**: nos três vídeos, as linhas coincidem com a estrada nos três instantes. **Se a deriva do 006 for difícil de corrigir**, usar só o excerto anotado por A (frames 5000–5899).
+
+#### Próxima tarefa 2: T7, portas e trajetórias (02/01 – 03/01)
+
+- [ ] Ler `tracks.txt`, passar os centros para o frame de referência, interpolar as falhas até 1,5 s e suavizar.
+- [ ] Filtrar pela ROI e marcar como `noise` as *tracks* curtas e os veículos parados. Um carro parado numa **fila** não é ruído: só o é se nunca cruzar uma linha e quase não se mover durante toda a *track*.
+- [ ] Implementar em `src/gates.py` o cruzamento de linhas com sentido e histerese, e a máquina de estados com memória anti-duplicação (§2.14).
+- [ ] Gravar `outputs/<video>/journeys.csv` com o `status` definido em `INTERFACES.md`.
+- [ ] Testes com trajetórias sintéticas: cruzamento simples, oscilação na linha, inversão de marcha, *track* que nasce dentro, cruzamento durante uma falha.
+- [ ] Verificar à mão todos os veículos do 005 (23) e pelo menos 20 do 006.
+
+**Concluída quando**: os testes passam e as portas do 005 foram confirmadas uma a uma. Depende da tarefa 1, mas os testes sintéticos podem ser feitos antes.
+
+### E.6 Replaneamento até à entrega
+
+Substitui as datas de §4.2 e §4.3 que já passaram.
+
+| Datas | B | A (proposta, a combinar) |
+|---|---|---|
+| 30/12 – 31/12 | **T2** | Esclarecer o que falta (E.2); fechar E.4; juntar os ramos |
+| 01/01 | *pausa* | *pausa* |
+| 02/01 – 03/01 | **T7**; início de T8 | Vídeo com *overlay* (T11) |
+| 04/01 – 05/01 | T8 (com critério de espera); T6b no 005 e no excerto do 006 | Reanotar 10–20 % do T6b |
+| 06/01 | T10 | Rever os resultados de B |
+| 07/01 | T11 `run.py`; restantes vídeos, se houver tempo | Correr o pipeline no seu computador |
+| 08/01 | T12 (secções de B); T13 README e ZIP | Teste de fumo; revisão do relatório |
+| 09/01 | Submissão | Submissão |
+
+**Cortes, se houver atraso**, por esta ordem: vídeos além de 005, 006 e 002; vídeo 006 completo (fica o excerto); *tracklet stitching*. As três estatísticas obrigatórias, o critério de espera e a avaliação não se cortam.
+
+---
+
 ## 0. Avisos prévios: informação em falta e ambiguidades
 
 O prazo **está definido**: **10 de janeiro de 2027, 23h59**, via INFORESTUDANTE [E, p.1 e p.4]. Faltam, no entanto, as seguintes informações, ou há pontos ambíguos:
@@ -23,10 +162,10 @@ O prazo **está definido**: **10 de janeiro de 2027, 23h59**, via INFORESTUDANTE
 | A2 | **Formato do relatório não definido** (extensão, *template*, língua). | [E, p.4] | Formato de artigo curto (ex.: IEEE, 6–10 páginas). Os documentos estão em **inglês**, por isso o relatório pode ser escrito em inglês ou em português. | Confirmar com o docente; manter a língua dos trabalhos anteriores. |
 | A3 | **Dimensão do grupo não indicada** ("*LastNames … of the members in your group*"). | [E, p.4] | Grupo de 2 elementos (pressuposto deste guia). | — |
 | A4 | **Defesa/apresentação oral não mencionada.** "*Demonstrate the system*" [E, Task 7] pode significar uma demonstração ao vivo ou apenas vídeos e visualizações entregues. Os trabalhos anteriores da cadeira tiveram defesas. | [E, p.2] | Entregar um vídeo de demonstração com *overlays* e preparar-se para uma eventual defesa. | Confirmar com o docente. |
-| A5 | **Vídeos fornecidos com características desconhecidas** (quantos, duração, resolução, fps, altitude). O link "*Test Videos [LINK]*" do diapositivo 11 não é legível no PDF; o único link visível é o do SharePoint [E, p.3]. | [E, p.3], [D, diap. 11] | Os vídeos do SharePoint são "*the supplied drone footage*". | Descarregar já, pois o link pode expirar. Pedir o link do diap. 11 se for diferente. |
+| A5 | **Vídeos fornecidos com características desconhecidas** (quantos, duração, resolução, fps, altitude). O link "*Test Videos [LINK]*" do diapositivo 11 não é legível no PDF; o único link visível é o do SharePoint [E, p.3]. | [E, p.3], [D, diap. 11] | Os vídeos do SharePoint são "*the supplied drone footage*". | **Resolvido (30/12)**: 14 vídeos originais e 7 versões `_crop`/`_flip`, todos descarregados e inventariados. |
 | A6 | **Significado das linhas e colunas "T, B, L, R, C"** da matriz sobreposta nas figuras [E, p.3], [D, diap. 11–12]. | Figuras | **T**op, **B**ottom, **L**eft, **R**ight = os 4 braços da rotunda. **C** não é explicado. Nas figuras, a linha C tem contagens (ex.: C→R = 1) e a coluna C também, o que é compatível com "**C**irculating": veículo já dentro da rotunda no início do vídeo, ou ainda dentro no fim, cuja porta não é determinável. | Adotar uma linha/coluna "**C** = desconhecido/em circulação" na matriz origem-destino (OD) e documentar a escolha no relatório. Também responde ao requisito "*cases in which a gate cannot be reliably determined*" [E, Task 4]. |
 | A7 | **Critério de tempo de espera** deixado ao grupo ("*Define an operational criterion…, such as…*"). | [E, Task 5] | É um requisito de **definição**: o grupo tem de propor um critério, justificá-lo e avaliá-lo (ver §2.15). | Decidir até ao Marco M2. |
-| A8 | **Treino de modelos não é obrigatório** ("*Implement or integrate*", "*training/testing procedures (where applicable)*"). | [E, Tasks 2–3, p.4] | Pode usar-se um detetor pré-treinado. Afinar (*fine-tuning*) é opcional, mas tem de ser justificado se a deteção for fraca. | Decidir com dados: ver o ponto de decisão em T4. |
+| A8 | **Treino de modelos não é obrigatório** ("*Implement or integrate*", "*training/testing procedures (where applicable)*"). | [E, Tasks 2–3, p.4] | Pode usar-se um detetor pré-treinado. Afinar (*fine-tuning*) é opcional, mas tem de ser justificado se a deteção for fraca. | **Resolvido (30/12)**: modelo pré-treinado nas cenas gerais, *fine-tuning* só em 007 e 012. |
 | A9 | **Sistema de coordenadas**: não se exige que seja métrico. | [E, Task 1] | Coordenadas em píxeis da imagem e tempo em segundos (frames/fps) cumprem o pedido. A conversão para metros é opcional. | — |
 | A10 | **Avaliação "sob diferentes cenários"**: os cenários não são definidos. | [E, Task 2] | Cada vídeo, ou cada condição (densidade, altitude, iluminação), conta como um cenário. | Caracterizar os vídeos em T2. |
 | A11 | **Limite de tamanho da submissão** desconhecido. "*A ZIP file containing the implemented source code*" fica **dentro** do ZIP principal. | [E, p.4] | Não incluir vídeos nem pesos grandes; indicar links ou instruções para os obter. | Confirmar o limite do INFORESTUDANTE. |
@@ -251,33 +390,36 @@ Cada tarefa tem **objetivo**, **passos** (checklist), **dependências**, **entre
 
 ### T0. Arranque e organização
 - **Objetivo**: ter o ambiente, o repositório, os contratos de dados e o plano prontos.
+- **Estado (30/12)**: quase feita.
 - **Passos**:
   - [ ] Ler este guia e o enunciado; esclarecer com o docente os pontos A1, A2, A4, A5 e A11 de §0.
-  - [ ] Criar um repositório Git privado partilhado, com a estrutura da secção Anexo A.
-  - [ ] Criar o ambiente Python (`venv`/`conda`) e o `requirements.txt` com versões fixas.
-  - [ ] Verificar o acesso a GPU (local, Colab ou Kaggle) e medir a velocidade de inferência.
-  - [ ] **Descarregar todos os vídeos** do SharePoint e guardar uma cópia de segurança.
-  - [ ] Acordar os **contratos de interface** (Anexo B): formatos de deteções, *tracks*, configuração da cena e viagens.
+  - [x] Criar um repositório Git privado partilhado, com a estrutura da secção Anexo A.
+  - [x] Criar o ambiente Python (`venv`/`conda`) e o `requirements.txt` com versões fixas.
+  - [x] Verificar o acesso a GPU (local, Colab ou Kaggle) e medir a velocidade de inferência.
+  - [x] **Descarregar todos os vídeos** do SharePoint e guardar uma cópia de segurança.
+  - [ ] Acordar os **contratos de interface** (Anexo B): formatos de deteções, *tracks*, configuração da cena e viagens. *Parcial: `INTERFACES.md` escrito, pontos em aberto em E.4.*
 - **Dependências**: nenhuma.
 - **Entregável**: repositório inicial, `requirements.txt`, vídeos locais, `docs/interfaces.md`.
 - **Critério de conclusão**: ambos os membros correm um *script* "hello pipeline" (lê o vídeo e mostra o fps e o n.º de frames) no seu ambiente.
 
 ### T1. Estudo dos artigos e do estado da arte (Tasks 2–3, [E, p.1, p.3–4])
 - **Objetivo**: perceber os métodos e preparar a secção de trabalho relacionado do relatório.
+- **Estado (30/12)**: feita. As fichas estão em `docs/analise_artigos/`. A sessão de apresentação e as leituras individuais ficam por confirmar.
 - **Passos**:
   - [ ] Ambos leem a secção de MOT de Zhu et al. (VisDrone).
-  - [ ] Cada membro lê os seus artigos (ver §5) e escreve uma ficha de meia página: problema, método, resultados, limitações, relevância para drones e rotundas.
+  - [x] Cada membro lê os seus artigos (ver §5) e escreve uma ficha de meia página: problema, método, resultados, limitações, relevância para drones e rotundas.
   - [ ] Sessão de 30–45 min em que cada um apresenta os seus artigos ao outro.
-  - [ ] Decidir o detetor e o tracker de base, com justificação escrita.
+  - [x] Decidir o detetor e o tracker de base, com justificação escrita.
 - **Dependências**: T0.
 - **Entregável**: `docs/fichas_artigos.md` e uma decisão técnica registada.
 - **Critério de conclusão**: 7 fichas escritas e a escolha detetor/tracker justificada em ≤10 linhas.
 
 ### T2. Inspeção dos vídeos e configuração da cena (Task 1)
 - **Objetivo**: ter uma representação da cena configurada.
+- **Estado (30/12)**: **iniciada. É a próxima tarefa 1 de B** (passos em E.5).
 - **Passos**:
-  - [ ] Inventário dos vídeos: nome, duração, resolução, fps (CFR ou VFR), altitude aparente, densidade de tráfego, iluminação, movimento da câmara. Este inventário define os "cenários" para a Task 2 (ponto A10).
-  - [ ] Verificar a estabilidade do drone (diferença entre o primeiro e o último frame, ou deriva de pontos-chave). Se houver deriva, planear o registo de imagem (§2.2).
+  - [ ] Inventário dos vídeos: nome, duração, resolução, fps (CFR ou VFR), altitude aparente, densidade de tráfego, iluminação, movimento da câmara. Este inventário define os "cenários" para a Task 2 (ponto A10). *Parcial: resolução, fps, frames e duração em `results/videos_metadata.csv`; falta o resto e confirmar CFR/VFR.*
+  - [ ] Verificar a estabilidade do drone (diferença entre o primeiro e o último frame, ou deriva de pontos-chave). Se houver deriva, planear o registo de imagem (§2.2). *Parcial: há deriva em vários vídeos (E.3); falta medi-la com o `check_stability.py` corrigido.*
   - [ ] Ferramenta de anotação da cena: clicar sobre um frame de referência (OpenCV `setMouseCallback`) e gravar em YAML/JSON.
   - [ ] Definir, por vídeo: **ROI**; para cada porta (T/B/L/R), a **linha de entrada**, a **linha de saída** e o **polígono da zona de fila**; o sentido "para dentro" de cada linha.
   - [ ] Registar o fps e a convenção de coordenadas (píxeis; ponto de referência = centro da caixa).
@@ -288,45 +430,49 @@ Cada tarefa tem **objetivo**, **passos** (checklist), **dependências**, **entre
 
 ### T3. Deteção de base (Task 2)
 - **Objetivo**: obter deteções por frame com um detetor pré-treinado.
+- **Estado (30/12)**: feita por A, com YOLO26m-OBB pré-treinado no DOTA (caixas orientadas), em vez de um modelo COCO.
 - **Passos**:
-  - [ ] Integrar o detetor (ex.: YOLO pré-treinado em COCO, classes `car, bus, truck, motorcycle`).
-  - [ ] Filtrar pela ROI e pelas classes de veículo.
-  - [ ] Testar `imgsz` (ex.: 640 vs. 1280) e o limiar de confiança; medir o FPS de processamento.
-  - [ ] Exportar as deteções no formato acordado (Anexo B) e gerar um vídeo ou amostras com as caixas.
-  - [ ] Inspeção qualitativa: listar os falhanços típicos (carros escuros, autocarros, veículos parcialmente na imagem).
+  - [x] Integrar o detetor (ex.: YOLO pré-treinado em COCO, classes `car, bus, truck, motorcycle`).
+  - [ ] Filtrar pela ROI e pelas classes de veículo. *Parcial: filtrado por classe; o filtro pela ROI passa para B (E.4).*
+  - [x] Testar `imgsz` (ex.: 640 vs. 1280) e o limiar de confiança; medir o FPS de processamento.
+  - [x] Exportar as deteções no formato acordado (Anexo B) e gerar um vídeo ou amostras com as caixas. *Feito por A; o `detections.csv` não está no Git, por ser grande.*
+  - [x] Inspeção qualitativa: listar os falhanços típicos (carros escuros, autocarros, veículos parcialmente na imagem).
 - **Dependências**: T0, T2 (ROI).
 - **Entregável**: `outputs/<video>/detections.csv` e um vídeo de amostra com as deteções.
 - **Critério de conclusão**: deteções disponíveis para todos os vídeos e uma lista de problemas observados.
 
 ### T4. Melhoria do detetor: afinação ou adaptação (Task 2, condicional)
 - **Objetivo**: garantir uma recuperação suficiente em vista aérea.
+- **Estado (30/12)**: feita por A, só para 007 (noite) e 012 (plano próximo), com excertos anotados dos próprios vídeos em vez de VisDrone ou RAIVD.
 - **Ponto de decisão (no fim de T3 e T6a)**: se a recuperação da linha de base nos frames anotados for **inferior a ~0,85** [S], fazer afinação. Caso contrário, investir estas horas em robustez: SAHI, limiares e TTA.
 - **Passos** (se houver afinação):
-  - [ ] Preparar o dataset (VisDrone-DET ou RAIVD) no formato do detetor; mapear as classes; separar treino e validação.
-  - [ ] Treinar a partir dos pesos pré-treinados (nº de épocas limitado pelo orçamento de GPU). Registar os hiperparâmetros, a semente, o hardware e o tempo de treino.
-  - [ ] Comparar a linha de base com o modelo afinado na validação do dataset **e** nos frames anotados dos vídeos fornecidos.
+  - [x] Preparar o dataset (VisDrone-DET ou RAIVD) no formato do detetor; mapear as classes; separar treino e validação.
+  - [x] Treinar a partir dos pesos pré-treinados (nº de épocas limitado pelo orçamento de GPU). Registar os hiperparâmetros, a semente, o hardware e o tempo de treino.
+  - [x] Comparar a linha de base com o modelo afinado na validação do dataset **e** nos frames anotados dos vídeos fornecidos.
 - **Dependências**: T3, T6a (GT de deteção).
 - **Entregável**: pesos (`weights/best.pt`, fora do ZIP se forem grandes), `configs/train.yaml` e uma tabela comparativa.
 - **Critério de conclusão**: escolha final do detetor justificada por números.
 
 ### T5. *Tracking* multiobjeto (Task 3)
 - **Objetivo**: *tracks* com IDs persistentes e trajetórias.
+- **Estado (30/12)**: feita por A, com ByteTrack, IoU orientado, caixas ampliadas (fator 2) e memória de 1,5 s.
 - **Passos**:
-  - [ ] Integrar o ByteTrack (e, opcionalmente, um segundo tracker para comparar: SORT, BoT-SORT ou DeepSORT).
-  - [ ] Afinar `track_buffer` em função do fps (ex.: tolerar 1–2 s de oclusão) e os limiares de confiança e de associação.
-  - [ ] Guardar as *tracks* em formato MOTChallenge + classe.
-  - [ ] Visualizar: caixas, IDs e rasto das últimas N posições (como nas figuras de [D, diap. 11–12]).
-  - [ ] Identificar casos de oclusão, falha de deteção e troca de ID, com exemplos em imagem para o relatório.
+  - [x] Integrar o ByteTrack (e, opcionalmente, um segundo tracker para comparar: SORT, BoT-SORT ou DeepSORT).
+  - [x] Afinar `track_buffer` em função do fps (ex.: tolerar 1–2 s de oclusão) e os limiares de confiança e de associação.
+  - [x] Guardar as *tracks* em formato MOTChallenge + classe.
+  - [x] Visualizar: caixas, IDs e rasto das últimas N posições (como nas figuras de [D, diap. 11–12]).
+  - [x] Identificar casos de oclusão, falha de deteção e troca de ID, com exemplos em imagem para o relatório.
 - **Dependências**: T3 (ou T4).
 - **Entregável**: `outputs/<video>/tracks.txt` e um vídeo de *tracking*.
 - **Critério de conclusão**: *tracks* para todos os vídeos e pelo menos 3 exemplos documentados de casos difíceis.
 
 ### T6. Construção do *ground truth* (Task 6)
 - **Objetivo**: ter dados de referência para avaliar a deteção, o *tracking* e as estatísticas.
+- **Estado (30/12)**: T6a feita; T6b por fazer. Usar os excertos de A: 005 completo e 006, frames 5000–5899.
 - **T6a: GT de deteção e *tracking* (vídeo)**:
-  - [ ] Escolher 2–3 **sequências representativas** de 30–60 s, de cenários diferentes.
-  - [ ] Anotar caixas e IDs (ex.: CVAT, com interpolação entre *keyframes*). Partir das previsões do sistema e corrigi-las acelera o trabalho, mas cria **viés de ancoragem**, o que deve ser referido no relatório.
-  - [ ] Exportar no formato MOTChallenge.
+  - [x] Escolher 2–3 **sequências representativas** de 30–60 s, de cenários diferentes.
+  - [x] Anotar caixas e IDs (ex.: CVAT, com interpolação entre *keyframes*). Partir das previsões do sistema e corrigi-las acelera o trabalho, mas cria **viés de ancoragem**, o que deve ser referido no relatório.
+  - [x] Exportar no formato MOTChallenge.
 - **T6b: GT de eventos (estatísticas)**:
   - [ ] Para as mesmas sequências (ou mais longas), registar numa folha, por veículo: porta de entrada, porta de saída, frame de entrada, frame de saída e frame de início de fila (segundo o critério de §2.15).
   - [ ] Validação cruzada: o outro membro reanota 10–20% dos veículos para medir a concordância (especialmente no início de fila, que é subjetivo).
@@ -336,6 +482,7 @@ Cada tarefa tem **objetivo**, **passos** (checklist), **dependências**, **entre
 
 ### T7. Análise de trajetórias e portas (Task 4)
 - **Objetivo**: representar de forma estruturada a "viagem" de cada veículo.
+- **Estado (30/12)**: **por fazer. É a próxima tarefa 2 de B** (passos em E.5).
 - **Passos**:
   - [ ] Ler as *tracks* e a configuração da cena; suavizar as trajetórias.
   - [ ] Implementar a deteção de cruzamento de linhas com sentido e histerese (§2.2, §2.14).
@@ -350,6 +497,7 @@ Cada tarefa tem **objetivo**, **passos** (checklist), **dependências**, **entre
 
 ### T8. Estatísticas de tráfego (Task 5)
 - **Objetivo**: produzir as três estatísticas obrigatórias.
+- **Estado (30/12)**: por fazer; depende de T7.
 - **Passos**:
   - [ ] Contagens de entrada e saída por porta, e matriz OD com a linha/coluna C (§0 A6).
   - [ ] Trajetórias com portas (tabela, figura de trajetórias coloridas por par OD e mapa de calor opcional).
@@ -362,17 +510,19 @@ Cada tarefa tem **objetivo**, **passos** (checklist), **dependências**, **entre
 
 ### T9. Avaliação da deteção e do *tracking* (Tasks 2, 6)
 - **Objetivo**: avaliação quantitativa e qualitativa da perceção.
+- **Estado (30/12)**: feita por A, com *scripts* e tabelas no ramo `carolina`.
 - **Passos**:
-  - [ ] Deteção: P, R, mAP@0,5 (e mAP@[0,5:0,95]) por sequência/cenário, comparando a linha de base com o modelo afinado, se existir.
-  - [ ] *Tracking*: HOTA, MOTA, IDF1, ID switches, fragmentações e MT/ML (TrackEval).
-  - [ ] Estudo de sensibilidade curto: efeito de 1–2 parâmetros (ex.: `track_buffer` ou limiar de confiança) no IDF1.
-  - [ ] Galeria de falhas: 4–6 imagens comentadas.
+  - [x] Deteção: P, R, mAP@0,5 (e mAP@[0,5:0,95]) por sequência/cenário, comparando a linha de base com o modelo afinado, se existir.
+  - [x] *Tracking*: HOTA, MOTA, IDF1, ID switches, fragmentações e MT/ML (TrackEval).
+  - [x] Estudo de sensibilidade curto: efeito de 1–2 parâmetros (ex.: `track_buffer` ou limiar de confiança) no IDF1.
+  - [x] Galeria de falhas: 4–6 imagens comentadas.
 - **Dependências**: T5, T6a.
 - **Entregável**: tabelas e figuras em `results/` e o texto de resultados de perceção.
 - **Critério de conclusão**: todas as métricas calculadas e reprodutíveis por *script*.
 
 ### T10. Avaliação das estatísticas (Task 6)
 - **Objetivo**: medir a exatidão das contagens, das portas e dos tempos.
+- **Estado (30/12)**: por fazer; depende de T8 e T6b. Correr as portas também sobre o `gt.txt` de A (mesmas 6 primeiras colunas do `tracks.txt`) separa os erros das portas dos erros do *tracking*.
 - **Passos**:
   - [ ] Emparelhar as viagens previstas com as de GT (§2.16).
   - [ ] Calcular os erros de contagem, o erro da matriz OD, a exatidão de portas e o MAE dos tempos de percurso e de espera.
@@ -383,6 +533,7 @@ Cada tarefa tem **objetivo**, **passos** (checklist), **dependências**, **entre
 
 ### T11. Integração, visualização e demonstração (Task 7)
 - **Objetivo**: um pipeline único, executável e com saídas visuais.
+- **Estado (30/12)**: por fazer. Reutilizar `detect()` e `run_tracker()`; 007 e 012 usam `detector_finetuned.yaml` e `--detection-boxes`.
 - **Passos**:
   - [ ] Ponto de entrada único (ex.: `python run.py --video X --scene configs/scene_X.yaml`) que corre deteção → *tracking* → portas → estatísticas.
   - [ ] Vídeo final com *overlay*: ROI, linhas, caixas, IDs, rastos, contadores por porta e matriz OD sobreposta (semelhante a [E, p.3; D, diap. 11]).
@@ -394,6 +545,7 @@ Cada tarefa tem **objetivo**, **passos** (checklist), **dependências**, **entre
 
 ### T12. Relatório (entregável 1)
 - **Objetivo**: um relatório que cubra todos os pontos exigidos em [E, p.4].
+- **Estado (30/12)**: parte de A escrita em `report/main.tex`. Faltam a B: resultados na introdução, linha da Tabela 1, cena (§4), trajetórias e estatísticas (§7), avaliação das estatísticas (§9.7) e conclusões.
 - **Estrutura sugerida [S]**:
   1. Introdução e objetivos.
   2. Trabalho relacionado (síntese dos artigos, §2.17).
@@ -405,8 +557,8 @@ Cada tarefa tem **objetivo**, **passos** (checklist), **dependências**, **entre
   8. Discussão de falhas e limitações.
   9. Conclusão e trabalho futuro.
 - **Passos**:
-  - [ ] Esqueleto com secções e responsáveis (fim da semana 3).
-  - [ ] Cada membro escreve as secções dos seus módulos à medida que os termina.
+  - [x] Esqueleto com secções e responsáveis (fim da semana 3).
+  - [ ] Cada membro escreve as secções dos seus módulos à medida que os termina. *Parcial: secções de A escritas; faltam as de B.*
   - [ ] Figuras finais: pipeline, cena configurada, deteções, *tracking*, matriz OD, histogramas de tempos.
   - [ ] Revisão cruzada completa (cada um revê as secções do outro).
 - **Dependências**: todas as anteriores (em paralelo, de forma incremental).
@@ -415,6 +567,7 @@ Cada tarefa tem **objetivo**, **passos** (checklist), **dependências**, **entre
 
 ### T13. Instruções de execução e empacotamento (entregáveis 2–3)
 - **Objetivo**: ter a submissão pronta e testada.
+- **Estado (30/12)**: por fazer.
 - **Passos**:
   - [ ] `README.md`: requisitos, instalação, como obter os vídeos e os pesos, comandos, saídas e **lista de vídeos/sequências usados na avaliação** (nomes, intervalos de frames).
   - [ ] `code.zip`: `src/`, `configs/`, `run.py`, `requirements.txt`, *scripts* de avaliação, GT (pequeno). Sem vídeos.
@@ -425,6 +578,7 @@ Cada tarefa tem **objetivo**, **passos** (checklist), **dependências**, **entre
 - **Critério de conclusão**: o teste de fumo passa no computador do membro que **não** montou o ZIP.
 
 ### T14. Revisão final e submissão
+- **Estado (30/12)**: por fazer.
 - **Passos**:
   - [ ] Releitura final do relatório (gralhas, números coerentes entre texto e tabelas, figuras legíveis).
   - [ ] Confirmar o nome do ficheiro e o conteúdo do ZIP.
@@ -473,6 +627,8 @@ T1 … T11 → T12 (escrita incremental) → T13 → T14
 | **Margem de segurança** (semana de 04–09/01) | ~12 | ~12 | ~24 (≈15%) |
 
 ### 4.2 Cronograma semanal
+
+> **Atualização (30/12)**: o plano abaixo é o original. As datas em vigor estão em E.6.
 
 | Semana | Datas | Membro A (perceção) | Membro B (cena e análise) | h A / h B | Marco |
 |---|---|---|---|---|---|
@@ -565,7 +721,7 @@ Ver o Anexo B. Qualquer alteração a um formato exige o acordo dos dois e a atu
 | R1 | **Recuperação baixa do detetor COCO** em vista aérea | Média | Alto | Medir cedo (M1); ponto de decisão em T4 (afinação com VisDrone/RAIVD); `imgsz` maior; SAHI. |
 | R2 | **Falta ou lentidão de GPU** (treino e inferência) | Média | Alto | Verificar em T0; usar Colab/Kaggle; guardar as deteções em *cache*; afinar com poucas épocas; usar um modelo pequeno (n/s). |
 | R3 | **ID switches e fragmentação** dentro da rotunda | Alta | Alto (portas erradas e células C) | Afinar `track_buffer`; usar ByteTrack (deteções de baixa confiança); *tracklet stitching*; histerese nas linhas; reportar a fração de viagens incompletas. |
-| R4 | **Movimento ou deriva do drone** | Média | Alto (linhas desalinhadas) | Verificar em T2; registo de imagem por homografia para um frame de referência; ou linhas por vídeo e por segmento. |
+| R4 | **Movimento ou deriva do drone** | **Confirmado** | Alto (linhas desalinhadas) | Verificar em T2; registo de imagem por homografia para um frame de referência; ou linhas por vídeo e por segmento. |
 | R5 | **Ambiguidade do critério de espera** | Alta | Médio | Definição escrita até M2 (§2.15), justificada e avaliada contra o GT; reportar as variantes (média total e condicional). |
 | R6 | **Anotação de GT mais demorada do que previsto** | Alta | Médio | Sequências curtas (30–60 s); interpolação no CVAT; pré-anotação com o modelo, assumindo o viés; dividir a anotação a meias. |
 | R7 | **Integração tardia** (módulos que não "encaixam") | Média | Alto | Contratos de interface no dia 1; B trabalha com *tracks* provisórias desde a S2; pipeline completo v1 em M3. |
@@ -628,6 +784,8 @@ projeto/
 | `summary.json` | `counts_in{gate}, counts_out{gate}, od_matrix[5×5 T,B,L,R,C], mean_travel_s{od}, mean_wait_s{gate}, mean_wait_cond_s{gate}, n_incomplete` |
 
 Os frames são numerados a partir de 1 (convenção MOTChallenge) e os tempos estão em segundos com base no `fps` da configuração.
+
+**Diferenças na entrega de A (30/12)**: `class` numérica em `tracks.txt` e ficheiro adicional `tracks_obb.csv` (`frame, id, cx, cy, w, h, angle, score, class`). Ver E.4.
 
 ### Anexo C: Checklist final da submissão
 - [ ] O relatório cobre **arquitetura, métodos, implementação, treino/teste (se aplicável), avaliação e limitações** [E, p.4].
